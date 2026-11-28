@@ -131,7 +131,6 @@ jobs:
   deploy:
     name: Deploy to Minikube with Helm
     needs: publish
-    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production
@@ -144,10 +143,10 @@ jobs:
         env:
           IMAGE: ${{ needs.publish.outputs.image }}
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          IMAGE_PULL_SECRET: ${{ vars.DEPLOY_IMAGE_PULL_SECRET }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          IMAGE_PULL_SECRET: ${{ secrets.DEPLOY_IMAGE_PULL_SECRET }}
           SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
