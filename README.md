@@ -62,6 +62,14 @@ docker compose up -d --build database-api
 
 ## Работа с Git и CI/CD
 
+Автоматические проверки API, PostgreSQL и запущенного сервиса описаны в
+[инструкции по тестированию](docs/testing.md). Быстрые тесты запускаются через
+`python -m pytest` после установки `requirements-test.txt`; полный набор —
+через отдельный `compose.test.yaml`. Пустой PATCH `{}` отклоняется с кодом `422`.
+Для наглядного просмотра запустите `Run-Tests.cmd` или `Run-Tests-Docker.cmd`:
+быстрый отчёт сохраняется в `.test-results/report-memory.html`, полный набор
+проверок памяти и PostgreSQL — в `.test-results/report-full.html`.
+
 Разработка ведётся по Gitflow. `main` содержит выпущенную версию, `develop` —
 изменения для следующего релиза. Изменения в обе ветки вносятся через Pull Request
 (PR). Для слияния используйте **Create a merge commit**. Прямые push в `main`
@@ -146,10 +154,12 @@ git switch -c hotfix/health-check origin/main
 Если у `release/*` или `hotfix/*` открыт PR, новый push может запустить две проверки —
 для самой ветки и для её слияния с целевой веткой PR.
 
-`API checks` проверяет Helm-чарт через `helm lint`, собирает образы API и PostgreSQL,
-запускает их через Docker Compose и проверяет, что `/health` возвращает
-`{"status":"ok","storage":"postgresql"}`. После проверки удаляются контейнеры
-и отдельный том БД с данными этого CI-запуска.
+`API checks` запускает автоматические тесты API на памяти и PostgreSQL 17,
+проверяет Helm-чарт через `helm lint`, собирает образы API и PostgreSQL,
+запускает их через Docker Compose и проверяет `/health` и цикл работы с задачей
+по настоящему HTTP. После проверки удаляются контейнеры и отдельный том БД
+с данными этого CI-запуска. JUnit и отчёт покрытия сохраняются в артефакте
+`api-test-reports`.
 В PR дополнительно проверяется направление слияния: в `main` разрешены
 `release/*` и `hotfix/*`, в `develop` — `feature/*`, `release/*` и `hotfix/*`.
 

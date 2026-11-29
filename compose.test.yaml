@@ -1,0 +1,43 @@
+name: astalavista-tests
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: asta_test
+      POSTGRES_PASSWORD: test-only-password
+      POSTGRES_DB: astalavista_test_admin
+    ports:
+      - "127.0.0.1:${TEST_DATABASE_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asta_test -d astalavista_test_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  tests:
+    image: astalavista-tests:local
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    environment:
+      TEST_DATABASE_URL: postgresql+psycopg://asta_test:test-only-password@postgres:5432/astalavista_test_admin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./.test-results:/app/.test-results
+    command:
+      - python
+      - -m
+      - pytest
+      - -v
+      - --postgres
+      - --case-report=.test-results/report-full.html
+      - --junitxml=.test-results/junit.xml
+      - --cov=database-api
+      - --cov-branch
+      - --cov-report=term-missing
+      - --cov-report=xml:.test-results/coverage.xml
+      - --cov-report=html:.test-results/coverage-postgres

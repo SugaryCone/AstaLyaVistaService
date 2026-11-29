@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AstaLyaVista — проверки поведения API</title>
+<script>
+// Apply the saved choice before painting the page; storage can be unavailable for local files.
+(function(){
+ let choice='system';
+ try{const saved=localStorage.getItem('astalavista.report.theme');if(['light','dark','system'].includes(saved))choice=saved}catch{}
+ const systemDark=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches;
+ document.documentElement.dataset.theme=choice==='system'?(systemDark?'dark':'light'):choice;
+ document.documentElement.dataset.themeChoice=choice;
+})();
+</script>
+<style>
+:root{
+ color-scheme:light;
+ --bg:#f3f5f8;--paper:#fff;--ink:#172236;--muted:#526176;--line:#dce2eb;
+ --blue:#2459c4;--blue-bg:#edf3ff;--green:#176240;--green-bg:#edf8f1;
+ --red:#a52b32;--red-bg:#fff0f0;--amber:#865709;--amber-bg:#fff6de;
+ --badge-bg:#eef1f5;--badge-ink:#435267;--group-hover:#f3f6fb;--case-hover:#f5f8fd;
+ --list-line:#e9edf3;--purpose:#3f526b;--soft-bg:#f6f8fc;--pending-bg:#f2f4f7;
+ --step-bg:#fafbfd;--fact-line:#edf0f5;--code-bg:#f6f8fb;--code-line:#e4e8f0;
+ --dataset-bg:#f1f4fa;--notice-ink:#704b13;--focus:#9bbaff;
+}
+:root[data-theme="dark"]{
+ color-scheme:dark;
+ --bg:#101722;--paper:#182230;--ink:#e9eff7;--muted:#b2bfd0;--line:#35465d;
+ --blue:#a3c4ff;--blue-bg:#253955;--green:#9de2b6;--green-bg:#1c3d30;
+ --red:#ffb4b8;--red-bg:#472a32;--amber:#f5ce83;--amber-bg:#43371f;
+ --badge-bg:#29374a;--badge-ink:#c4d0df;--group-hover:#223146;--case-hover:#223146;
+ --list-line:#2a394e;--purpose:#c1cfe0;--soft-bg:#1d2b3d;--pending-bg:#273345;
+ --step-bg:#1b2838;--fact-line:#2d3e53;--code-bg:#111b28;--code-line:#34465e;
+ --dataset-bg:#223047;--notice-ink:#f5ce83;--focus:#a3c4ff;
+}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}header{background:var(--paper);border-bottom:1px solid var(--line);padding:24px 32px;display:flex;justify-content:space-between;gap:20px;align-items:center}.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}h1{font-size:27px;letter-spacing:-.03em;margin:5px 0 2px}h2{font-size:22px;line-height:1.35;margin:6px 0 12px}h3{font-size:15px;margin:0 0 8px}p{margin:7px 0 12px}.muted{color:var(--muted)}.run-info{text-align:right;font-size:13px}.page{padding:22px 28px;max-width:1920px;margin:auto}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{background:var(--paper);padding:14px 18px;border:1px solid var(--line);border-radius:10px}.stat strong{font-size:27px;display:block;line-height:1.2;margin-bottom:3px}.scope{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}.badge{font-size:12px;display:inline-flex;align-items:center;gap:5px;border-radius:5px;padding:3px 8px;background:var(--badge-bg);color:var(--badge-ink);white-space:nowrap}.badge.passed{background:var(--green-bg);color:var(--green)}.badge.failed{background:var(--red-bg);color:var(--red)}.badge.skipped{background:var(--amber-bg);color:var(--amber)}.badge.backend{background:var(--blue-bg);color:var(--blue)}.hint{font-size:13px;color:var(--muted);margin:6px 0 17px}.toolbar{display:flex;gap:10px;align-items:center;margin:16px 0}.toolbar input{min-width:160px;flex:1}.toolbar input,.toolbar select{padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink)}.workspace{display:grid;grid-template-columns:196px 330px minmax(400px,1fr);gap:14px;align-items:start}.panel{background:var(--paper);border:1px solid var(--line);border-radius:10px}.groups{padding:10px}.group{display:flex;justify-content:space-between;gap:5px;border:0;background:none;color:var(--muted);padding:10px;width:100%;text-align:left;border-radius:6px}.group.active{background:var(--blue-bg);color:var(--blue);font-weight:650}.group:hover{background:var(--group-hover)}.count{font-variant-numeric:tabular-nums}.list-head{padding:13px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}.case-list{max-height:calc(100vh - 365px);min-height:340px;overflow:auto}.case-button{display:block;padding:14px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--list-line);background:var(--paper);color:var(--ink)}.case-button.active{background:var(--blue-bg);box-shadow:inset 3px 0 var(--blue)}.case-button:hover{background:var(--case-hover)}.case-title{font-size:14px;font-weight:650;line-height:1.45;margin:7px 0}.case-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.detail{padding:22px;min-width:0;max-height:calc(100vh - 316px);overflow:auto;min-height:450px}.detail-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.nav-buttons{display:flex;gap:6px}.nav-buttons button{border:1px solid var(--line);background:var(--paper);padding:4px 10px;border-radius:5px;color:var(--muted)}.nav-buttons button:disabled{opacity:.4;cursor:default}.purpose{font-size:15px;margin:0 0 16px;color:var(--purpose)}.scenario{display:grid;gap:9px;margin:16px 0}.scenario-line{display:grid;grid-template-columns:96px 1fr;gap:8px}.label{font-size:12px;font-weight:700;color:var(--muted)}.expect{background:var(--soft-bg);border:1px solid var(--line);padding:14px 16px;border-radius:7px;margin:15px 0}.expect ul{padding-left:19px;margin:5px 0}.expect li{margin:4px 0}.outcome{padding:12px 14px;border-radius:7px;background:var(--green-bg);color:var(--green);margin:16px 0}.outcome.failed{background:var(--red-bg);color:var(--red)}.outcome.pending,.outcome.skipped{background:var(--pending-bg);color:var(--muted)}.source{font-size:12px;color:var(--muted)}details{margin:10px 0}summary{cursor:pointer;font-weight:600;line-height:1.5}.step{border:1px solid var(--line);border-radius:7px;overflow:hidden}.step>summary{padding:11px 12px;list-style:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--step-bg)}.step>summary:before{content:'▸';color:var(--muted)}.step[open]>summary:before{content:'▾'}.step-body{padding:12px}.method{color:var(--blue);font:700 12px ui-monospace,Consolas,monospace}.endpoint{font:12px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}.duration{font-size:11px;font-weight:400;color:var(--muted);margin-left:auto}.exchange{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-width:0}.exchange>section{min-width:0}.exchange h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 7px}.facts{display:grid;gap:5px}.fact{display:grid;grid-template-columns:minmax(80px,40%) 1fr;gap:8px;border-bottom:1px solid var(--fact-line);padding-bottom:4px;overflow-wrap:anywhere}.fact span:first-child{color:var(--muted);font-size:12px}.facts .entry{padding:7px 0;border-bottom:1px solid var(--line)}pre{background:var(--code-bg);border:1px solid var(--code-line);border-radius:5px;padding:11px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;margin:7px 0;max-height:360px;overflow:auto}.failure{border-left:3px solid var(--red);padding-left:12px}.empty{padding:35px 20px;color:var(--muted)}.section-title{margin:22px 0 10px}.setup{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}.setup .step{color:var(--ink)}.technical{border-top:1px solid var(--line);padding-top:10px;margin-top:22px;font-size:12px;color:var(--muted)}.dataset{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.dataset code{background:var(--dataset-bg);padding:4px 7px;border-radius:4px}.notice{background:var(--amber-bg);color:var(--notice-ink);padding:10px 12px;border-radius:6px}.loading{padding:40px;font-size:18px}
+.header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:10px}.theme-picker{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.theme-picker select{padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
+@media(min-width:1600px){.workspace{grid-template-columns:220px 390px minmax(500px,1fr)}}
+@media(max-width:1130px){.page{padding:16px}.workspace{grid-template-columns:170px 290px minmax(320px,1fr);gap:10px}.detail{padding:16px}.exchange{grid-template-columns:1fr}.scenario-line{grid-template-columns:82px 1fr}}
+@media(max-width:900px){header{padding:18px;align-items:start}.workspace{grid-template-columns:1fr}.groups{display:flex;flex-wrap:wrap}.group{width:auto;gap:10px}.case-list{max-height:320px;min-height:0}.detail{max-height:none}.stats{grid-template-columns:repeat(2,1fr)}.toolbar{flex-wrap:wrap}.toolbar input{flex-basis:100%}.run-info{font-size:11px}.exchange{grid-template-columns:1fr 1fr}}
+@media(max-width:540px){.exchange{grid-template-columns:1fr}header{display:block}.header-actions{align-items:flex-start;margin-top:14px}.run-info{text-align:left;margin-top:0}h1{font-size:23px}.scenario-line{display:block}.toolbar select{max-width:48%}}
+</style>
+</head>
+<body>
+<header><div><div class="eyebrow">AstaLyaVistaService</div><h1>Что проверили в приложении</h1><div class="muted">Выберите проверку, чтобы увидеть условия, ожидания и фактические действия.</div></div><div class="header-actions"><label class="theme-picker" for="theme">Тема<select id="theme" aria-label="Цветовая тема"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><div class="run-info" id="run-info"></div></div></header>
+<main class="page">
+<section class="stats" id="stats" aria-label="Результат прогона"></section>
+<div class="scope" id="scope"></div>
+<p class="hint">Отказ API может быть правильным результатом: например, неверные данные должны вернуть 422. Успех теста определяется его проверками, а не одним кодом HTTP.</p>
+<div class="toolbar"><input id="search" aria-label="Поиск проверок" placeholder="Найти проверку: пустое изменение, отрицательное время, статус…"><select id="status" aria-label="Результат"><option value="all">Все результаты</option><option value="failed">Ошибки</option><option value="passed">Успешные</option><option value="pending">Не выполнены</option><option value="skipped">Пропущены</option></select><select id="backend" aria-label="Хранилище"><option value="all">Все хранилища</option></select></div>
+<section class="workspace"><nav class="panel groups" id="groups" aria-label="Разделы проверок"></nav><div class="panel"><div class="list-head" id="list-head"></div><div class="case-list" id="case-list"></div></div><article class="panel detail" id="detail"><div class="loading">Загрузка результатов…</div></article></section>
+</main>
+<script type="application/json" id="case-data">__CASE_REPORT_DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('case-data').textContent);
+const cases=data.cases;
+const $=id=>document.getElementById(id);
+const themeMedia=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;
+function applyTheme(choice,save=false){
+ if(!['light','dark','system'].includes(choice))choice='system';
+ document.documentElement.dataset.theme=choice==='system'?(themeMedia?.matches?'dark':'light'):choice;
+ document.documentElement.dataset.themeChoice=choice;
+ $('theme').value=choice;
+ if(save){try{localStorage.setItem('astalavista.report.theme',choice)}catch{}}
+}
+applyTheme(document.documentElement.dataset.themeChoice||'system');
+$('theme').onchange=e=>applyTheme(e.target.value,true);
+themeMedia?.addEventListener?.('change',()=>{if(document.documentElement.dataset.themeChoice==='system')applyTheme('system')});
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const statusNames={passed:'Пройден',failed:'Ошибка',pending:'Не выполнен',skipped:'Пропущен'};
+const backendNames={memory:'Память',postgresql:'PostgreSQL',http:'Настоящий HTTP',service:'Служебная проверка'};
+const fields={id:'ID задачи',number:'Номер',description:'Описание',type:'Тип',status:'Статус',project_id:'Проект',assignee_id:'Исполнитель',due_date:'Срок',spent_minutes:'Минуты',linked_task_ids:'Связи',is_open:'Открыта',is_overdue:'Просрочена',storage:'Хранилище',detail:'Ошибка',code:'Код',name:'Название',open_only:'Только открытые',overdue:'Просроченность'};
+const statuses={registered:'Зарегистрирована',in_progress:'В реализации',in_review:'На проверке',rework:'На исправлении ошибок',closed:'Закрыта'};
+let state={group:'all',status:'all',backend:'all',search:'',selected:null};
+try{state.selected=decodeURIComponent(location.hash.slice(1))||null}catch{}
+function badge(text,type=''){return `<span class="badge ${esc(type)}">${esc(text)}</span>`}
+function pretty(value){return JSON.stringify(value,null,2)}
+function code(value){return `<pre>${esc(typeof value==='string'?value:pretty(value))}</pre>`}
+function human(value){if(value===null)return 'Не задано';if(typeof value==='boolean')return value?'Да':'Нет';return statuses[value]||String(value)}
+function raw(value,label='Полный JSON'){return `<details><summary>${esc(label)}</summary>${code(value)}</details>`}
+function matches(c){return (state.group==='all'||c.group===state.group)&&(state.status==='all'||c.status===state.status)&&(state.backend==='all'||c.backend===state.backend)&&(!state.search||`${c.title} ${c.purpose} ${c.action} ${JSON.stringify(c.parameters)}`.toLowerCase().includes(state.search))}
+function counts(list){return {passed:list.filter(c=>c.status==='passed').length,failed:list.filter(c=>c.status==='failed').length,pending:list.filter(c=>c.status==='pending').length,skipped:list.filter(c=>c.status==='skipped').length}}
+function renderOverview(){
+ const n=counts(cases),families=new Set(cases.map(c=>c.family)).size;
+ $('stats').innerHTML=[[cases.length,'Проверок выбрано'],[n.passed,'Пройдено'],[n.failed,'С ошибками'],[families,'Сценариев с разными условиями']].map(([value,label])=>`<div class="stat"><strong>${value}</strong>${esc(label)}</div>`).join('');
+ $('scope').innerHTML=[...new Set(cases.map(c=>c.backend))].map(x=>badge(backendNames[x]||x,'backend')).join('')+(!data.scope.postgres?badge('PostgreSQL не проверялся'):'')+(!data.scope.http?badge('Отдельный HTTP-сервис не выбран'):'');
+ $('run-info').innerHTML=`${badge(data.state==='completed'?'Прогон завершён':data.state==='running'?'Выполняется — обновите страницу':'Прогон прерван',data.state==='completed'?(n.failed?'failed':'passed'):'')}<div>${esc(new Date(data.created).toLocaleString('ru-RU'))}</div><div>${data.elapsed.toFixed(1)} с · ${n.pending} не выполнено · ${n.skipped} пропущено</div>`;
+ for(const value of [...new Set(cases.map(c=>c.backend))]){const option=document.createElement('option');option.value=value;option.textContent=backendNames[value]||value;$('backend').appendChild(option)}
+}
+function renderGroups(){
+ const groups=['all',...data.groups.filter(group=>cases.some(c=>c.group===group)),...new Set(cases.filter(c=>!data.groups.includes(c.group)).map(c=>c.group))];
+ $('groups').innerHTML=groups.map(group=>{const list=group==='all'?cases:cases.filter(c=>c.group===group),failed=counts(list).failed;return `<button class="group ${state.group===group?'active':''}" data-group="${esc(group)}"><span>${esc(group==='all'?'Все проверки':group)}</span><span class="count">${failed?'! ':''}${list.length}</span></button>`}).join('');
+}
+function facts(value,aliases={}){
+ if(value===null||value===undefined)return '<p class="muted">Тело отсутствует.</p>';
+ if(value._truncated)return `<p class="notice">Ответ длинный: показаны первые 24 000 символов из ${value._total_characters}.</p>${code(value._preview)}`;
+ if(Array.isArray(value)){return `<p><strong>Получено записей: ${value.length}</strong></p><div class="facts">${value.slice(0,15).map(row=>typeof row==='object'&&row!==null?`<div class="entry"><strong>${esc(aliases[row.id]||row.number||row.name||'Запись')}</strong>${row.description?`<div>${esc(row.description)}</div>`:''}${row.status?`<span class="muted">${esc(human(row.status))}</span>`:''}</div>`:`<div>${esc(human(row))}</div>`).join('')}${value.length>15?'<p class="muted">Остальные записи — в полном JSON ниже.</p>':''}</div>${raw(value)}`}
+ if(typeof value==='object'){
+  if('detail' in value){return `<p><strong>Запрос отклонён</strong></p>${typeof value.detail==='string'?`<p>${esc(value.detail)}</p>`:`<p>Сообщений валидации: ${value.detail.length}</p>${value.detail.map(e=>`<div class="entry"><strong>${esc((e.loc||[]).map(k=>fields[k]||k).join(' → '))}</strong><div class="muted">${esc(e.msg||e.type||'')}</div></div>`).join('')}`}${raw(value)}`}
+  const entries=Object.entries(value).filter(([key])=>key!=='id'&&key!=='linked_task_ids');
+  return `<div class="facts">${entries.map(([key,v])=>`<div class="fact"><span>${esc(fields[key]||key)}</span><span>${esc(human(v))}</span></div>`).join('')}</div>${raw(value)}`;
+ }
+ return code(value);
+}
+function eventView(e,index,aliases,open=false){
+ const duration=`${e.duration_ms.toFixed(1)} мс`;
+ if(e.kind==='http'){
+  const query=e.query&&e.query.length?`<div class="facts">${e.query.map(([key,value])=>`<div class="fact"><span>${esc(fields[key]||key)}</span><span>${esc(value)}</span></div>`).join('')}</div>`:'';
+  const result=e.error?badge('Исключение','failed'):badge(`HTTP ${e.status}`,e.status>=400?'skipped':'');
+  return `<details class="step" ${open?'open':''}><summary><span>${index+1}.</span><span class="method">${esc(e.method)}</span><span class="endpoint">${esc(e.path)}</span>${result}<span class="duration">${duration}</span></summary><div class="step-body"><div class="exchange"><section><h4>Отправлено в API</h4>${query}${e.request===null?'<p class="muted">Без тела запроса.</p>':code(e.request)}</section><section><h4>Получено от API</h4>${e.error?code(e.error):facts(e.response,aliases)}</section></div></div></details>`;
+ }
+ const title=e.kind==='sql'?'Запрос к PostgreSQL':e.title||e.kind;
+ return `<details class="step" ${open?'open':''}><summary><span>${index+1}.</span><span>${esc(title)}</span>${badge(e.error?'Операция отклонена':'Выполнено',e.error?'skipped':'')}<span class="duration">${duration}</span></summary><div class="step-body">${e.query?code(e.query):''}${e.parameters?'<h4>Параметры SQL</h4>'+code(e.parameters):''}${'rows' in e?'<h4>Фактически прочитанные данные</h4>'+code(e.rows):''}${e.error?code(e.error):e.result?`<p>${esc(e.result)}</p>`:''}${'affected_rows' in e?`<p class="muted">Количество строк, сообщённое драйвером: ${e.affected_rows}</p>`:''}</div></details>`;
+}
+function renderDetail(c,filtered){
+ if(!c){$('detail').innerHTML='<div class="empty">Нет проверок с такими условиями. Измените поиск или фильтры.</div>';return}
+ const index=filtered.indexOf(c),events=c.events.filter(e=>e.phase==='test'),prepare=c.events.filter(e=>e.phase==='prepare'),cleanup=c.events.filter(e=>e.phase==='cleanup');
+ const outcome=c.status==='passed'?'Все условия, записанные в тесте, выполнены. Ниже — фактически выполненные операции и их результаты.':c.status==='failed'?'Одно из условий теста или подготовка данных завершились ошибкой. Подробности сохранены ниже.':c.status==='pending'?'Этот случай ещё не выполнен. Ожидания описаны, фактического результата пока нет.':'Тест пропущен: успешное выполнение не подтверждено.';
+ $('detail').innerHTML=`<div class="detail-head"><div>${badge(statusNames[c.status],c.status)} ${badge(backendNames[c.backend]||c.backend,'backend')}</div><div class="nav-buttons"><button id="previous" ${index===0?'disabled':''} aria-label="Предыдущая проверка">←</button><button id="next" ${index===filtered.length-1?'disabled':''} aria-label="Следующая проверка">→</button></div></div><h2>${esc(c.title)}</h2><p class="purpose"><strong>Зачем:</strong> ${esc(c.purpose)}</p><div class="scenario"><div class="scenario-line"><span class="label">Исходные данные</span><div>${esc(c.given)}</div></div><div class="scenario-line"><span class="label">Действие</span><div>${esc(c.action)}</div></div></div><div class="expect"><h3>Что должно произойти</h3><ul>${c.expected.map(text=>`<li>${esc(text)}</li>`).join('')}</ul><div class="source">Основание: ${esc(c.source)}</div></div>${Object.keys(c.aliases).length?`<details><summary>Каким задачам соответствуют обозначения A–G</summary><div class="dataset">${Object.entries(c.aliases).map(([id,label])=>`<code>${esc(label)}: ${esc(id)}</code>`).join('')}</div></details>`:''}<div class="outcome ${esc(c.status)}"><strong>${esc(statusNames[c.status])}.</strong> ${esc(outcome)}<div>Длительность с подготовкой и уборкой: ${c.duration.toFixed(3)} с.</div></div>${c.error?`<div class="failure"><h3>${c.status==='skipped'?'Причина пропуска':'Фактическая ошибка'}</h3><p class="muted">Этап: ${esc({setup:'подготовка',call:'проверка',teardown:'уборка'}[c.error.phase]||c.error.phase)}</p>${code(c.error.text)}</div>`:''}<h3 class="section-title">Фактические действия проверки <span class="muted">(${events.length})</span></h3>${events.length?events.map((e,i)=>eventView(e,i,c.aliases,events.length<=3||i===0)).join(''):'<p class="muted">На этапе проверки обращений к API или БД не записано. Смотрите запуск приложения и подготовку ниже; один статус теста не заменяет эти данные.</p>'}${prepare.length?`<details class="setup"><summary>Подготовка приложения и тестовых данных (${prepare.length} операций)</summary>${prepare.map((e,i)=>eventView(e,i,c.aliases)).join('')}</details>`:''}${cleanup.length?`<details class="setup"><summary>Завершение и уборка (${cleanup.length} операций)</summary>${cleanup.map((e,i)=>eventView(e,i,c.aliases)).join('')}</details>`:''}<details class="technical"><summary>Параметры и расположение исходного теста</summary>${code(c.parameters)}${code(c.id)}</details>`;
+ $('previous').onclick=()=>select(filtered[index-1]?.id);$('next').onclick=()=>select(filtered[index+1]?.id);
+}
+function render(){
+ renderGroups();const filtered=cases.filter(matches);
+ if(!filtered.some(c=>c.id===state.selected))state.selected=(filtered.find(c=>c.status==='failed')||filtered.find(c=>c.family==='test_create_minimal_task_and_read_defaults')||filtered[0])?.id||null;
+ $('list-head').textContent=`Найдено ${filtered.length} из ${cases.length} проверок`;
+ $('case-list').innerHTML=filtered.map(c=>`<button class="case-button ${c.id===state.selected?'active':''}" data-id="${esc(c.id)}" aria-pressed="${c.id===state.selected}"><div class="case-meta">${badge(statusNames[c.status],c.status)}${badge(backendNames[c.backend]||c.backend,'backend')}</div><div class="case-title">${esc(c.title)}</div><div class="muted" style="font-size:12px">${esc(c.group)} · ${c.duration.toFixed(3)} с</div></button>`).join('')||'<div class="empty">Ничего не найдено.</div>';
+ renderDetail(filtered.find(c=>c.id===state.selected),filtered);
+}
+function select(id){if(!id)return;state.selected=id;history.replaceState(null,'','#'+encodeURIComponent(id));render()}
+$('search').oninput=e=>{state.search=e.target.value.trim().toLowerCase();render()};
+$('status').onchange=e=>{state.status=e.target.value;render()};
+$('backend').onchange=e=>{state.backend=e.target.value;render()};
+$('groups').onclick=e=>{const button=e.target.closest('[data-group]');if(button){state.group=button.dataset.group;render()}};
+$('case-list').onclick=e=>{const button=e.target.closest('[data-id]');if(button)select(button.dataset.id)};
+renderOverview();render();
+</script>
+</body>
+</html>

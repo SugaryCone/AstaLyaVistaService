@@ -40,6 +40,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run API contract and PostgreSQL tests
+        id: tests
+        run: |
+          docker compose --file compose.test.yaml --project-name astalavista-ci-tests \
+            up --build --abort-on-container-exit --exit-code-from tests tests
+
       - name: Lint the Helm chart
         run: helm lint --strict deploy/helm/database-api
 
@@ -67,13 +73,43 @@ jobs:
           assert health == {"status": "ok", "storage": "postgresql"}, health
           PY
 
+      - name: Test the built API over HTTP
+        id: http_smoke
+        run: |
+          docker run --rm --network host \
+            --volume "$PWD/.test-results:/app/.test-results" \
+            astalavista-tests:local python -m pytest tests/smoke \
+            --smoke-url=http://127.0.0.1:8000 \
+            --junitxml=.test-results/smoke.xml
+
       - name: Show container logs on failure
-        if: failure() && steps.smoke.outcome == 'failure'
-        run: docker compose --project-name astalavista-ci logs --no-color --tail 100
+        if: failure()
+        run: |
+          docker compose --file compose.test.yaml --project-name astalavista-ci-tests logs --no-color --tail 100
+          docker compose --project-name astalavista-ci logs --no-color --tail 100
+
+      - name: Remove test containers
+        if: always()
+        run: docker compose --file compose.test.yaml --project-name astalavista-ci-tests down --volumes
 
       - name: Remove CI containers and database volume
         if: always()
         run: docker compose --project-name astalavista-ci down --volumes
+
+      - name: Save test reports
+        if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-test-reports
+          path: |
+            .test-results/junit.xml
+            .test-results/smoke.xml
+            .test-results/coverage.xml
+            .test-results/report-full.html
+            .test-results/coverage-postgres/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Save the tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

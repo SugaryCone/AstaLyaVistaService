@@ -1,0 +1,19 @@
+-r database-api/requirements.txt
+
+pytest==9.2.0
+httpx2==2.16.2
+pytest-cov==7.1.0
+pytest-html==4.2.0
+
+# Resolved test-only dependencies. Runtime pins remain in database-api/requirements.txt.
+colorama==0.4.6; sys_platform == "win32"
+coverage==7.17.5
+httpcore2==2.16.2
+iniconfig==2.3.1
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+packaging==26.4
+pluggy==1.7.0
+pygments==2.21.0
+pytest-metadata==3.1.1
+truststore==0.10.5
