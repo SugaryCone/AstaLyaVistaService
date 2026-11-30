@@ -19,7 +19,7 @@ try {
         if (-not (Test-Path -LiteralPath $python)) {
             throw 'Create .venv with Python 3.13 and install requirements-test.txt first. See docs/testing.md.'
         }
-        & $python -m pytest -v --case-report=.test-results/report-memory.html --junitxml=.test-results/junit-memory.xml --cov=database-api --cov-branch --cov-report=term-missing --cov-report=html:.test-results/coverage-memory
+        & $python -m pytest -v --html=.test-results/report-memory.html --self-contained-html --junitxml=.test-results/junit-memory.xml --cov=database-api --cov-branch --cov-report=term-missing --cov-report=html:.test-results/coverage-memory
         $testExitCode = $LASTEXITCODE
     } else {
         $dockerCommand = Get-Command docker -ErrorAction SilentlyContinue

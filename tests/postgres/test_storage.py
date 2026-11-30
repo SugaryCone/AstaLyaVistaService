@@ -3,7 +3,7 @@ from threading import Barrier
 
 import psycopg
 import pytest
-from tests.recording import RecordingTestClient as TestClient
+from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from tests.database import connect

@@ -78,8 +78,6 @@ class TaskUpdate(InputModel):
     @classmethod
     def reject_null_for_required_fields(cls, value: Any) -> Any:
         if isinstance(value, dict):
-            if not value:
-                raise ValueError("Необходимо передать хотя бы одно поле для изменения")
             nullable = {"assignee_id", "due_date"}
             for name, item in value.items():
                 if name in cls.model_fields and name not in nullable and item is None:

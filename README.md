@@ -65,7 +65,7 @@ docker compose up -d --build database-api
 Автоматические проверки API, PostgreSQL и запущенного сервиса описаны в
 [инструкции по тестированию](docs/testing.md). Быстрые тесты запускаются через
 `python -m pytest` после установки `requirements-test.txt`; полный набор —
-через отдельный `compose.test.yaml`. Пустой PATCH `{}` отклоняется с кодом `422`.
+через отдельный `compose.test.yaml`. Пустой PATCH `{}` возвращает `200` и не меняет данные задачи.
 Для наглядного просмотра запустите `Run-Tests.cmd` или `Run-Tests-Docker.cmd`:
 быстрый отчёт сохраняется в `.test-results/report-memory.html`, полный набор
 проверок памяти и PostgreSQL — в `.test-results/report-full.html`.

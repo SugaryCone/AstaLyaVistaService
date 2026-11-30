@@ -1,6 +1,6 @@
 import pytest
 
-from tests.support import read_task
+from tests.support import read_task, task_ids
 
 
 def test_links_can_be_added_replaced_and_cleared(client, tasks):
@@ -19,8 +19,10 @@ def test_duplicate_links_are_rejected_without_writes(client, tasks, operation):
     linked = tasks.create()
     links = [linked["id"], linked["id"]]
     if operation == "create":
+        before = task_ids(client)
         response = client.post("/api/v1/tasks", json=tasks.payload(linked_task_ids=links))
         assert response.status_code == 422
+        assert task_ids(client) == before
     else:
         owner = tasks.create()
         response = client.patch(f"/api/v1/tasks/{owner['id']}", json={"linked_task_ids": links})

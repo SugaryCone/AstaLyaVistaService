@@ -41,11 +41,11 @@ def test_invalid_patch_leaves_task_unchanged(client, tasks, field, value):
     assert read_task(client, original["id"]) == original
 
 
-def test_empty_patch_is_rejected_and_preserves_data(client, tasks):
+def test_empty_patch_succeeds_and_preserves_data(client, tasks):
     original = tasks.create()
     response = client.patch(f"/api/v1/tasks/{original['id']}", json={})
-    assert response.status_code == 422, response.text
-    assert "detail" in response.json()
+    assert response.status_code == 200, response.text
+    assert response.json() == original
     assert read_task(client, original["id"]) == original
 
 

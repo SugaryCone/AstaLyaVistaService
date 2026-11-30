@@ -7,7 +7,6 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 from sqlalchemy.engine import make_url
-from tests.recording import CURRENT, RecordingCursor
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "database" / "init"
@@ -17,20 +16,12 @@ def apply_scripts(database_url, names):
     dsn = make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
     with psycopg.connect(dsn, autocommit=True) as connection:
         for name in names:
-            recorder = CURRENT.get()
-            try:
-                connection.execute((SCRIPTS / name).read_text(encoding="utf-8"), prepare=False)
-            except Exception as error:
-                if recorder:
-                    recorder.add("migration", title=f"Применение {name}", error=f"{type(error).__name__}: {error}")
-                raise
-            if recorder:
-                recorder.add("migration", title=f"Применение {name}", result="SQL-скрипт выполнен")
+            connection.execute((SCRIPTS / name).read_text(encoding="utf-8"), prepare=False)
 
 
 def connect(database_url, **kwargs):
     dsn = make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
-    return psycopg.connect(dsn, cursor_factory=RecordingCursor, **kwargs)
+    return psycopg.connect(dsn, **kwargs)
 
 
 class DatabaseFactory:
@@ -80,13 +71,9 @@ class DatabaseFactory:
             connection.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(sql.Identifier(name)))
             try:
                 connection.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = %s", (name,))
-                if CURRENT.get():
-                    CURRENT.get().add("database", title="Отключение тестовой БД", result="Новые подключения запрещены, текущие закрыты")
                 yield
             finally:
                 connection.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS true").format(sql.Identifier(name)))
-                if CURRENT.get():
-                    CURRENT.get().add("database", title="Восстановление тестовой БД", result="Подключения снова разрешены")
 
     def close(self):
         for name in list(self.owned):

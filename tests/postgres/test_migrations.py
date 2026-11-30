@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from tests.recording import RecordingTestClient as TestClient
+from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from tests.database import apply_scripts, connect

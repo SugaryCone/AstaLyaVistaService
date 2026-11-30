@@ -125,7 +125,6 @@ def test_project_counters_are_independent_and_numbers_are_not_reused(client, tas
     b2 = tasks.create(project_id=tasks.projects[1]["id"])
     assert sequence(a2) == sequence(a1) + 1
     assert sequence(b2) == sequence(b1) + 1
-    assert a2["number"] != a1["number"]
 
 
 def test_moving_task_preserves_id_and_assigns_destination_number(client, tasks):

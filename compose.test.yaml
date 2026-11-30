@@ -34,7 +34,8 @@ services:
       - pytest
       - -v
       - --postgres
-      - --case-report=.test-results/report-full.html
+      - --html=.test-results/report-full.html
+      - --self-contained-html
       - --junitxml=.test-results/junit.xml
       - --cov=database-api
       - --cov-branch

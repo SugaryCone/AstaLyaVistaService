@@ -1,7 +1,7 @@
 """Real HTTP against the built API; creates and removes only this test's tasks."""
 
 import pytest
-from tests.recording import RecordingHTTPClient
+import httpx2
 
 
 pytestmark = pytest.mark.smoke
@@ -10,7 +10,7 @@ pytestmark = pytest.mark.smoke
 def test_running_postgres_api_lifecycle(pytestconfig):
     base_url = pytestconfig.getoption("--smoke-url")
     owned = []
-    with RecordingHTTPClient(base_url=base_url, timeout=10, trust_env=False) as client:
+    with httpx2.Client(base_url=base_url, timeout=10, trust_env=False) as client:
         try:
             health = client.get("/health")
             assert health.status_code == 200
@@ -28,8 +28,9 @@ def test_running_postgres_api_lifecycle(pytestconfig):
             owned.append(task["id"])
             path = f"/api/v1/tasks/{task['id']}"
             assert client.get(path).json() == task
-            invalid = client.patch(path, json={})
-            assert invalid.status_code == 422
+            unchanged = client.patch(path, json={})
+            assert unchanged.status_code == 200
+            assert unchanged.json() == task
             assert client.get(path).json() == task
             changed = client.patch(path, json={"description": "Updated HTTP smoke task"})
             assert changed.status_code == 200

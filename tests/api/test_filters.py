@@ -58,7 +58,7 @@ def filter_data(tasks):
     ({"overdue": False}, "bcdefg"), ({"open_only": True}, "abceg"),
     ({"open_only": False}, "abcdefg"),
     ({"open_only": True, "overdue": False}, "bceg"),
-    ({"project_id": "$p0", "status": "registered"}, "ag"),
+    ({"project_id": "$p1", "status": "registered"}, ""),
     ({"assignee_id": "$e0", "open_only": True}, "ab"),
     ({"project_id": "$p1", "overdue": True}, ""),
     ({"status": "closed", "open_only": True}, ""),

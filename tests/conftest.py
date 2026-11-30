@@ -2,12 +2,10 @@ import os
 from contextlib import contextmanager
 
 import pytest
-from tests.recording import CURRENT, RecordingTestClient as TestClient, register_app
+from fastapi.testclient import TestClient
 
 from tests.database import DatabaseFactory
 from tests.support import Clock, TaskFactory
-
-pytest_plugins = ["tests.reporting"]
 
 
 def pytest_addoption(parser):
@@ -86,12 +84,9 @@ def empty_database_url(database_factory):
 @pytest.fixture
 def app_factory(isolated_environment, clock):
     from main import create_app
-    recorder = CURRENT.get()
 
     def build(database_url=""):
-        app = create_app(today=clock, database_url=database_url)
-        register_app(app, recorder)
-        return app
+        return create_app(today=clock, database_url=database_url)
 
     return build
 
