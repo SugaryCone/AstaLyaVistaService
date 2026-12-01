@@ -37,6 +37,24 @@ class Employee(BaseModel):
     name: str
 
 
+EmployeeName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
+TelegramUserId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1, examples=[9000000004])]
+
+
+class EmployeeCreate(InputModel):
+    first_name: EmployeeName
+    last_name: EmployeeName
+    telegram_user_id: TelegramUserId
+
+
+class EmployeeTelegramUpdate(InputModel):
+    telegram_user_id: TelegramUserId
+
+
+class EmployeeRead(EmployeeCreate):
+    id: str
+
+
 class TaskCreate(InputModel):
     type: TaskType = Field(description="task — задача; bug — ошибка; requirement — требование")
     project_id: str = Field(min_length=1, examples=["1"])

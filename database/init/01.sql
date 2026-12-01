@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS employees (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    surname VARCHAR(255) NOT NULL
+    surname VARCHAR(255) NOT NULL,
+    telegram_user_id BIGINT NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -34,12 +35,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     deadline_at TIMESTAMPTZ NOT NULL
 );
 
--- Сотрудники
-INSERT INTO employees (name, surname)
+-- Демосотрудники с тестовыми Telegram ID
+INSERT INTO employees (name, surname, telegram_user_id)
 VALUES
-    ('Иван', 'Иванов'),
-    ('Петр', 'Петров'),
-    ('Анна', 'Сидорова');
+    ('Иван', 'Иванов', 9000000001),
+    ('Петр', 'Петров', 9000000002),
+    ('Анна', 'Сидорова', 9000000003);
 
 -- Проекты
 INSERT INTO projects (name)

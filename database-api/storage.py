@@ -6,7 +6,11 @@ from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
-from models import Employee, Project, TaskCreate, TaskRecord
+from models import Employee, EmployeeCreate, EmployeeRead, Project, TaskCreate, TaskRecord
+
+
+class TelegramIdInUse(Exception):
+    """The requested Telegram account already belongs to an employee."""
 
 
 class TaskRepository(Protocol):
@@ -21,6 +25,10 @@ class TaskRepository(Protocol):
     def list_projects(self) -> list[Project]: ...
 
     def list_employees(self) -> list[Employee]: ...
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead: ...
+
+    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead | None: ...
 
     def list_tasks(self) -> list[TaskRecord]: ...
 
@@ -37,11 +45,11 @@ class MemoryTaskRepository:
     storage_kind = "memory"
 
     def __init__(
-        self, projects: list[Project], employees: list[Employee], tasks: list[TaskRecord]
+        self, projects: list[Project], employees: list[EmployeeRead], tasks: list[TaskRecord]
     ) -> None:
         self._lock = RLock()
         self._projects = {project.id: project.model_copy(deep=True) for project in projects}
-        self._employees = [employee.model_copy(deep=True) for employee in employees]
+        self._employees = {e.id: e.model_copy(deep=True) for e in employees}
         self._tasks = {task.id: task.model_copy(deep=True) for task in tasks}
         self._counters = {project.id: 0 for project in projects}
         for task in tasks:
@@ -63,7 +71,28 @@ class MemoryTaskRepository:
         return [project.model_copy(deep=True) for project in self._projects.values()]
 
     def list_employees(self) -> list[Employee]:
-        return [employee.model_copy(deep=True) for employee in self._employees]
+        return [
+            Employee(id=e.id, name=f"{e.first_name} {e.last_name}") for e in self._employees.values()
+        ]
+
+    def _ensure_telegram_id_available(self, telegram_user_id: int) -> None:
+        if any(e.telegram_user_id == telegram_user_id for e in self._employees.values()):
+            raise TelegramIdInUse
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
+        self._ensure_telegram_id_available(payload.telegram_user_id)
+        employee = EmployeeRead(id=str(uuid4()), **payload.model_dump())
+        self._employees[employee.id] = employee
+        return employee.model_copy()
+
+    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead | None:
+        employee = self._employees.get(employee_id)
+        if employee is None:
+            return None
+        if employee.telegram_user_id != telegram_user_id:
+            self._ensure_telegram_id_available(telegram_user_id)
+            employee.telegram_user_id = telegram_user_id
+        return employee.model_copy()
 
     def list_tasks(self) -> list[TaskRecord]:
         return [task.model_copy(deep=True) for task in self._tasks.values()]

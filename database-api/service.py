@@ -5,6 +5,8 @@ from datetime import date
 
 from models import (
     Employee,
+    EmployeeCreate,
+    EmployeeRead,
     Project,
     TaskCreate,
     TaskRead,
@@ -34,6 +36,17 @@ class TaskService:
     def list_employees(self) -> list[Employee]:
         with self.repository.transaction():
             return self.repository.list_employees()
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
+        with self.repository.transaction():
+            return self.repository.create_employee(payload)
+
+    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead:
+        with self.repository.transaction():
+            employee = self.repository.update_employee_telegram_id(employee_id, telegram_user_id)
+            if employee is None:
+                raise ServiceError(404, "Сотрудник не найден")
+            return employee
 
     def _read(self, task: TaskRecord, today: date) -> TaskRead:
         is_open = task.status != TaskStatus.CLOSED

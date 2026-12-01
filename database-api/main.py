@@ -14,6 +14,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from fixtures import create_demo_repository
 from models import (
     Employee,
+    EmployeeCreate,
+    EmployeeRead,
+    EmployeeTelegramUpdate,
     ErrorResponse,
     HealthResponse,
     Project,
@@ -25,7 +28,7 @@ from models import (
 )
 from service import ServiceError, TaskService
 from db_storage import PostgresTaskRepository
-from storage import TaskRepository
+from storage import TaskRepository, TelegramIdInUse
 
 
 def create_app(
@@ -85,6 +88,10 @@ def create_app(
             "detail": "Невозможно сохранить данные: нарушено ограничение БД или удалена связанная запись",
         })
 
+    @app.exception_handler(TelegramIdInUse)
+    async def telegram_conflict_handler(request: Request, exc: TelegramIdInUse) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": "Сотрудник с таким Telegram ID уже существует"})
+
     @app.exception_handler(OperationalError)
     async def database_error_handler(request: Request, exc: OperationalError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": "База данных недоступна"})
@@ -102,6 +109,24 @@ def create_app(
     @router.get("/employees", tags=["Справочники"], summary="Список сотрудников")
     def list_employees() -> list[Employee]:
         return service.list_employees()
+
+    @router.post(
+        "/employees", tags=["Справочники"], summary="Создать сотрудника",
+        status_code=status.HTTP_201_CREATED,
+        responses={409: {"model": ErrorResponse, "description": "Telegram ID уже занят"}},
+    )
+    def create_employee(payload: EmployeeCreate) -> EmployeeRead:
+        return service.create_employee(payload)
+
+    @router.patch(
+        "/employees/{employee_id}", tags=["Справочники"], summary="Изменить Telegram ID сотрудника",
+        responses={
+            404: {"model": ErrorResponse, "description": "Сотрудник не найден"},
+            409: {"model": ErrorResponse, "description": "Telegram ID уже занят"},
+        },
+    )
+    def update_employee_telegram_id(employee_id: str, payload: EmployeeTelegramUpdate) -> EmployeeRead:
+        return service.update_employee_telegram_id(employee_id, payload.telegram_user_id)
 
     @router.get("/tasks", tags=["Задачи"], summary="Задачи с фильтрами")
     def list_tasks(
