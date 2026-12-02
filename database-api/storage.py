@@ -6,11 +6,15 @@ from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
-from models import Employee, EmployeeCreate, EmployeeRead, Project, TaskCreate, TaskRecord
+from models import Employee, EmployeeCreate, EmployeeRead, Project, ProjectCreate, ProjectUpdate, TaskCreate, TaskRecord
 
 
 class TelegramIdInUse(Exception):
     """The requested Telegram account already belongs to an employee."""
+
+
+class ProjectCodeInUse(Exception):
+    """The requested code already belongs to a project."""
 
 
 class TaskRepository(Protocol):
@@ -23,6 +27,10 @@ class TaskRepository(Protocol):
     def close(self) -> None: ...
 
     def list_projects(self) -> list[Project]: ...
+
+    def create_project(self, payload: ProjectCreate) -> Project: ...
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None: ...
 
     def list_employees(self) -> list[Employee]: ...
 
@@ -69,6 +77,22 @@ class MemoryTaskRepository:
 
     def list_projects(self) -> list[Project]:
         return [project.model_copy(deep=True) for project in self._projects.values()]
+
+    def create_project(self, payload: ProjectCreate) -> Project:
+        if any(project.code == payload.code for project in self._projects.values()):
+            raise ProjectCodeInUse
+        project = Project(id=str(uuid4()), **payload.model_dump())
+        self._projects[project.id] = project
+        self._counters[project.id] = 0
+        return project.model_copy()
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None:
+        project = self._projects.get(project_id)
+        if project is None:
+            return None
+        if payload.name is not None:
+            project.name = payload.name
+        return project.model_copy()
 
     def list_employees(self) -> list[Employee]:
         return [

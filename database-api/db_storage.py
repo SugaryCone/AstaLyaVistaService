@@ -5,9 +5,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
-from models import TaskCreate, TaskRecord, Project, Employee, EmployeeCreate, EmployeeRead, TaskType, TaskStatus
+from models import (
+    Employee, EmployeeCreate, EmployeeRead, Project, ProjectCreate, ProjectUpdate,
+    TaskCreate, TaskRecord, TaskStatus, TaskType,
+)
 from db_models import TaskDB, ProjectDB, EmployeeDB, task_links
-from storage import TelegramIdInUse
+from storage import ProjectCodeInUse, TelegramIdInUse
 
 # IDs of the read-only dictionaries seeded by 01.sql.
 TASK_TYPES = {TaskType.TASK: 1, TaskType.BUG: 2, TaskType.REQUIREMENT: 3}
@@ -59,6 +62,31 @@ class PostgresTaskRepository:
             db = self._session.get()
             projects = db.query(ProjectDB).order_by(ProjectDB.id).all()
             return [Project(id=str(p.id), code=p.code, name=p.name) for p in projects]
+
+    def create_project(self, payload: ProjectCreate) -> Project:
+        statement = (
+            insert(ProjectDB).values(**payload.model_dump())
+            .on_conflict_do_nothing(index_elements=[ProjectDB.code])
+            .returning(ProjectDB.id)
+        )
+        with self.transaction():
+            project_id = self._session.get().execute(statement).scalar_one_or_none()
+            if project_id is None:
+                raise ProjectCodeInUse
+            return Project(id=str(project_id), **payload.model_dump())
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None:
+        identifier = _database_id(project_id)
+        if identifier is None:
+            return None
+        with self.transaction():
+            db = self._session.get()
+            project = db.get(ProjectDB, identifier, with_for_update=True)
+            if project is None:
+                return None
+            if payload.name is not None:
+                project.name = payload.name
+            return Project(id=str(project.id), code=project.code, name=project.name)
 
     def list_employees(self) -> list[Employee]:
         with self.transaction():

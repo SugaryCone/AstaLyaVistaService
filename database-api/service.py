@@ -8,6 +8,8 @@ from models import (
     EmployeeCreate,
     EmployeeRead,
     Project,
+    ProjectCreate,
+    ProjectUpdate,
     TaskCreate,
     TaskRead,
     TaskRecord,
@@ -32,6 +34,17 @@ class TaskService:
     def list_projects(self) -> list[Project]:
         with self.repository.transaction():
             return self.repository.list_projects()
+
+    def create_project(self, payload: ProjectCreate) -> Project:
+        with self.repository.transaction():
+            return self.repository.create_project(payload)
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project:
+        with self.repository.transaction():
+            project = self.repository.update_project(project_id, payload)
+            if project is None:
+                raise ServiceError(404, "Проект не найден")
+            return project
 
     def list_employees(self) -> list[Employee]:
         with self.repository.transaction():

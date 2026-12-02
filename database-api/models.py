@@ -37,13 +37,19 @@ class Employee(BaseModel):
     name: str
 
 
-EmployeeName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
+NameText = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
+ProjectCode = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[^\x00]+$")]
 TelegramUserId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1, examples=[9000000004])]
 
 
+class ProjectCreate(InputModel):
+    code: ProjectCode
+    name: NameText
+
+
 class EmployeeCreate(InputModel):
-    first_name: EmployeeName
-    last_name: EmployeeName
+    first_name: NameText
+    last_name: NameText
     telegram_user_id: TelegramUserId
 
 
@@ -78,6 +84,19 @@ def _patch_schema(schema: dict[str, Any]) -> None:
     for name, field_schema in schema.get("properties", {}).items():
         if name not in {"assignee_id", "due_date"}:
             field_schema.pop("default", None)
+
+
+class ProjectUpdate(InputModel):
+    model_config = ConfigDict(json_schema_extra=_patch_schema)
+
+    name: NameText | SkipJsonSchema[None] = None
+
+    @field_validator("name")
+    @classmethod
+    def reject_explicit_null(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Поле проекта не может быть null")
+        return value
 
 
 class TaskUpdate(InputModel):

@@ -20,6 +20,8 @@ from models import (
     ErrorResponse,
     HealthResponse,
     Project,
+    ProjectCreate,
+    ProjectUpdate,
     StatusUpdate,
     TaskCreate,
     TaskRead,
@@ -28,7 +30,7 @@ from models import (
 )
 from service import ServiceError, TaskService
 from db_storage import PostgresTaskRepository
-from storage import TaskRepository, TelegramIdInUse
+from storage import ProjectCodeInUse, TaskRepository, TelegramIdInUse
 
 
 def create_app(
@@ -96,6 +98,10 @@ def create_app(
     async def database_error_handler(request: Request, exc: OperationalError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": "База данных недоступна"})
 
+    @app.exception_handler(ProjectCodeInUse)
+    async def project_conflict_handler(request: Request, exc: ProjectCodeInUse) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": "Код проекта уже занят"})
+
     @app.get("/health", tags=["Служебное"], summary="Проверка работоспособности")
     def health() -> HealthResponse:
         with repository.transaction():
@@ -105,6 +111,20 @@ def create_app(
     @router.get("/projects", tags=["Справочники"], summary="Список проектов")
     def list_projects() -> list[Project]:
         return service.list_projects()
+
+    @router.post(
+        "/projects", tags=["Справочники"], summary="Создать проект", status_code=status.HTTP_201_CREATED,
+        responses={409: {"model": ErrorResponse, "description": "Код проекта уже занят"}},
+    )
+    def create_project(payload: ProjectCreate) -> Project:
+        return service.create_project(payload)
+
+    @router.patch(
+        "/projects/{project_id}", tags=["Справочники"], summary="Изменить название проекта",
+        responses={404: {"model": ErrorResponse, "description": "Проект не найден"}},
+    )
+    def update_project(project_id: str, payload: ProjectUpdate) -> Project:
+        return service.update_project(project_id, payload)
 
     @router.get("/employees", tags=["Справочники"], summary="Список сотрудников")
     def list_employees() -> list[Employee]:
