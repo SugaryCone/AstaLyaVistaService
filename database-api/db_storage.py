@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
 from models import (
-    Employee, EmployeeCreate, EmployeeRead, Project, ProjectCreate, ProjectUpdate,
+    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
     TaskCreate, TaskRecord, TaskStatus, TaskType,
 )
 from db_models import TaskDB, ProjectDB, EmployeeDB, task_links
@@ -107,7 +107,20 @@ class PostgresTaskRepository:
                 raise TelegramIdInUse
             return EmployeeRead(id=str(employee_id), **payload.model_dump())
 
-    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead | None:
+    @staticmethod
+    def _read_employee(employee: EmployeeDB) -> EmployeeRead:
+        return EmployeeRead(
+            id=str(employee.id), first_name=employee.name, last_name=employee.surname,
+            telegram_user_id=employee.telegram_user_id,
+        )
+
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None:
+        with self.transaction():
+            db = self._session.get()
+            employee = db.query(EmployeeDB).filter_by(telegram_user_id=telegram_user_id).one_or_none()
+            return self._read_employee(employee) if employee is not None else None
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
         identifier = _database_id(employee_id)
         if identifier is None:
             return None
@@ -116,17 +129,19 @@ class PostgresTaskRepository:
             employee = db.get(EmployeeDB, identifier, with_for_update=True)
             if employee is None:
                 return None
-            employee.telegram_user_id = telegram_user_id
+            if payload.first_name is not None:
+                employee.name = payload.first_name
+            if payload.last_name is not None:
+                employee.surname = payload.last_name
+            if payload.telegram_user_id is not None:
+                employee.telegram_user_id = payload.telegram_user_id
             try:
                 db.flush()
             except IntegrityError as exc:
                 if isinstance(exc.orig, UniqueViolation):
                     raise TelegramIdInUse from exc
                 raise
-            return EmployeeRead(
-                id=str(employee.id), first_name=employee.name, last_name=employee.surname,
-                telegram_user_id=employee.telegram_user_id,
-            )
+            return self._read_employee(employee)
 
     def _map_to_task_record(self, task_db: TaskDB, db: Session) -> TaskRecord:
         # Map DB IDs to API Enum strings

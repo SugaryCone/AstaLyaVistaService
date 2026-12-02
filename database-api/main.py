@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, FastAPI, Query, Request, Response, status
+from fastapi import APIRouter, FastAPI, Path, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError
 
@@ -16,7 +16,7 @@ from models import (
     Employee,
     EmployeeCreate,
     EmployeeRead,
-    EmployeeTelegramUpdate,
+    EmployeeUpdate,
     ErrorResponse,
     HealthResponse,
     Project,
@@ -130,6 +130,13 @@ def create_app(
     def list_employees() -> list[Employee]:
         return service.list_employees()
 
+    @router.get(
+        "/employees/by-telegram/{telegram_user_id}", tags=["Справочники"], summary="Найти сотрудника по Telegram ID",
+        responses={404: {"model": ErrorResponse, "description": "Сотрудник не найден"}},
+    )
+    def get_employee_by_telegram_id(telegram_user_id: Annotated[int, Path(gt=0, le=2**63 - 1)]) -> EmployeeRead:
+        return service.get_employee_by_telegram_id(telegram_user_id)
+
     @router.post(
         "/employees", tags=["Справочники"], summary="Создать сотрудника",
         status_code=status.HTTP_201_CREATED,
@@ -139,14 +146,14 @@ def create_app(
         return service.create_employee(payload)
 
     @router.patch(
-        "/employees/{employee_id}", tags=["Справочники"], summary="Изменить Telegram ID сотрудника",
+        "/employees/{employee_id}", tags=["Справочники"], summary="Изменить имя, фамилию или Telegram ID сотрудника",
         responses={
             404: {"model": ErrorResponse, "description": "Сотрудник не найден"},
             409: {"model": ErrorResponse, "description": "Telegram ID уже занят"},
         },
     )
-    def update_employee_telegram_id(employee_id: str, payload: EmployeeTelegramUpdate) -> EmployeeRead:
-        return service.update_employee_telegram_id(employee_id, payload.telegram_user_id)
+    def update_employee(employee_id: str, payload: EmployeeUpdate) -> EmployeeRead:
+        return service.update_employee(employee_id, payload)
 
     @router.get("/tasks", tags=["Задачи"], summary="Задачи с фильтрами")
     def list_tasks(

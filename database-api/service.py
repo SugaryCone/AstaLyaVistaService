@@ -7,6 +7,7 @@ from models import (
     Employee,
     EmployeeCreate,
     EmployeeRead,
+    EmployeeUpdate,
     Project,
     ProjectCreate,
     ProjectUpdate,
@@ -54,9 +55,16 @@ class TaskService:
         with self.repository.transaction():
             return self.repository.create_employee(payload)
 
-    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead:
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead:
         with self.repository.transaction():
-            employee = self.repository.update_employee_telegram_id(employee_id, telegram_user_id)
+            employee = self.repository.get_employee_by_telegram_id(telegram_user_id)
+            if employee is None:
+                raise ServiceError(404, "Сотрудник не найден")
+            return employee
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead:
+        with self.repository.transaction():
+            employee = self.repository.update_employee(employee_id, payload)
             if employee is None:
                 raise ServiceError(404, "Сотрудник не найден")
             return employee

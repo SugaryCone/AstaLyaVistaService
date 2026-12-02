@@ -53,10 +53,6 @@ class EmployeeCreate(InputModel):
     telegram_user_id: TelegramUserId
 
 
-class EmployeeTelegramUpdate(InputModel):
-    telegram_user_id: TelegramUserId
-
-
 class EmployeeRead(EmployeeCreate):
     id: str
 
@@ -84,6 +80,24 @@ def _patch_schema(schema: dict[str, Any]) -> None:
     for name, field_schema in schema.get("properties", {}).items():
         if name not in {"assignee_id", "due_date"}:
             field_schema.pop("default", None)
+
+
+class EmployeeUpdate(InputModel):
+    """Передайте хотя бы одно поле. Значение null недопустимо."""
+
+    model_config = ConfigDict(json_schema_extra=_patch_schema)
+    first_name: NameText | SkipJsonSchema[None] = None
+    last_name: NameText | SkipJsonSchema[None] = None
+    telegram_user_id: TelegramUserId | SkipJsonSchema[None] = None
+
+    @model_validator(mode="after")
+    def validate_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Укажите хотя бы одно поле сотрудника")
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"Поле {field} не может быть null")
+        return self
 
 
 class ProjectUpdate(InputModel):

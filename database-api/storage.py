@@ -6,7 +6,9 @@ from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
-from models import Employee, EmployeeCreate, EmployeeRead, Project, ProjectCreate, ProjectUpdate, TaskCreate, TaskRecord
+from models import (
+    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate, TaskCreate, TaskRecord,
+)
 
 
 class TelegramIdInUse(Exception):
@@ -36,7 +38,9 @@ class TaskRepository(Protocol):
 
     def create_employee(self, payload: EmployeeCreate) -> EmployeeRead: ...
 
-    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead | None: ...
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None: ...
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None: ...
 
     def list_tasks(self) -> list[TaskRecord]: ...
 
@@ -99,8 +103,14 @@ class MemoryTaskRepository:
             Employee(id=e.id, name=f"{e.first_name} {e.last_name}") for e in self._employees.values()
         ]
 
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None:
+        for employee in self._employees.values():
+            if employee.telegram_user_id == telegram_user_id:
+                return employee.model_copy()
+        return None
+
     def _ensure_telegram_id_available(self, telegram_user_id: int) -> None:
-        if any(e.telegram_user_id == telegram_user_id for e in self._employees.values()):
+        if self.get_employee_by_telegram_id(telegram_user_id) is not None:
             raise TelegramIdInUse
 
     def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
@@ -109,13 +119,14 @@ class MemoryTaskRepository:
         self._employees[employee.id] = employee
         return employee.model_copy()
 
-    def update_employee_telegram_id(self, employee_id: str, telegram_user_id: int) -> EmployeeRead | None:
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
         employee = self._employees.get(employee_id)
         if employee is None:
             return None
-        if employee.telegram_user_id != telegram_user_id:
-            self._ensure_telegram_id_available(telegram_user_id)
-            employee.telegram_user_id = telegram_user_id
+        if payload.telegram_user_id is not None and employee.telegram_user_id != payload.telegram_user_id:
+            self._ensure_telegram_id_available(payload.telegram_user_id)
+        employee = employee.model_copy(update=payload.model_dump(exclude_unset=True))
+        self._employees[employee_id] = employee
         return employee.model_copy()
 
     def list_tasks(self) -> list[TaskRecord]:
