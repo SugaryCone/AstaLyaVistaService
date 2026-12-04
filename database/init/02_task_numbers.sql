@@ -65,12 +65,12 @@ CREATE TRIGGER tasks_assign_number
 BEFORE INSERT OR UPDATE OF project_id, number ON tasks
 FOR EACH ROW EXECUTE FUNCTION assign_task_number();
 
--- Смена кода после выдачи номеров нарушила бы их соответствие проекту.
-CREATE FUNCTION protect_project_code() RETURNS TRIGGER
+-- Код проекта фиксируется при создании.
+CREATE OR REPLACE FUNCTION protect_project_code() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF NEW.code IS DISTINCT FROM OLD.code AND OLD.last_task_number > 0 THEN
-        RAISE EXCEPTION 'Project code cannot change after task numbers are assigned'
+    IF NEW.code IS DISTINCT FROM OLD.code THEN
+        RAISE EXCEPTION 'Project code cannot change'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;

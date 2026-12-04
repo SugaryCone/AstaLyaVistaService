@@ -23,6 +23,7 @@ class EmployeeDB(Base):
     id = Column(BigInteger, Identity(always=True), primary_key=True)
     name = Column(String(255), nullable=False)
     surname = Column(String(255), nullable=False)
+    telegram_user_id = Column(BigInteger, nullable=False, unique=True)
 
 class StateDB(Base):
     __tablename__ = "states"

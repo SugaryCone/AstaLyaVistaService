@@ -5,7 +5,12 @@ from datetime import date
 
 from models import (
     Employee,
+    EmployeeCreate,
+    EmployeeRead,
+    EmployeeUpdate,
     Project,
+    ProjectCreate,
+    ProjectUpdate,
     TaskCreate,
     TaskRead,
     TaskRecord,
@@ -31,9 +36,38 @@ class TaskService:
         with self.repository.transaction():
             return self.repository.list_projects()
 
+    def create_project(self, payload: ProjectCreate) -> Project:
+        with self.repository.transaction():
+            return self.repository.create_project(payload)
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project:
+        with self.repository.transaction():
+            project = self.repository.update_project(project_id, payload)
+            if project is None:
+                raise ServiceError(404, "Проект не найден")
+            return project
+
     def list_employees(self) -> list[Employee]:
         with self.repository.transaction():
             return self.repository.list_employees()
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
+        with self.repository.transaction():
+            return self.repository.create_employee(payload)
+
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead:
+        with self.repository.transaction():
+            employee = self.repository.get_employee_by_telegram_id(telegram_user_id)
+            if employee is None:
+                raise ServiceError(404, "Сотрудник не найден")
+            return employee
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead:
+        with self.repository.transaction():
+            employee = self.repository.update_employee(employee_id, payload)
+            if employee is None:
+                raise ServiceError(404, "Сотрудник не найден")
+            return employee
 
     def _read(self, task: TaskRecord, today: date) -> TaskRead:
         is_open = task.status != TaskStatus.CLOSED
