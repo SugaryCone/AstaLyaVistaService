@@ -1,5 +1,7 @@
 """Disposable databases only; no truncation or rollback tricks in application sessions."""
 
+import os
+import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -12,11 +14,28 @@ from sqlalchemy.engine import make_url
 SCRIPTS = Path(__file__).resolve().parents[1] / "database" / "init"
 
 
+def run_migrations(database_url, directory=SCRIPTS, *, check=True):
+    url = make_url(database_url)
+    env = {
+        **os.environ,
+        "PGHOST": url.host,
+        "PGPORT": str(url.port or 5432),
+        "PGUSER": url.username,
+        "PGPASSWORD": url.password,
+        "PGDATABASE": url.database,
+    }
+    return subprocess.run(
+        ["bash", str(SCRIPTS.parent / "migrate.sh"), str(directory)],
+        env=env, text=True, capture_output=True, check=check, timeout=60,
+    )
+
+
 def apply_scripts(database_url, names):
     dsn = make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
     with psycopg.connect(dsn, autocommit=True) as connection:
         for name in names:
-            connection.execute((SCRIPTS / name).read_text(encoding="utf-8"), prepare=False)
+            with connection.transaction():
+                connection.execute((SCRIPTS / name).read_text(encoding="utf-8"), prepare=False)
 
 
 def connect(database_url, **kwargs):
@@ -55,7 +74,7 @@ class DatabaseFactory:
     def database(self, *, initialized=True):
         if initialized and self.template is None:
             self.template = self._create()
-            apply_scripts(self.url_for(self.template), ["01.sql", "02_task_numbers.sql", "03_api_storage.sql"])
+            run_migrations(self.url_for(self.template))
         name = self._create(self.template if initialized else "template0")
         try:
             yield self.url_for(name)

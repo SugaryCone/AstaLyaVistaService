@@ -1,5 +1,3 @@
-BEGIN;
-
 ALTER TABLE projects
     ADD COLUMN code VARCHAR(32),
     ADD COLUMN last_task_number BIGINT NOT NULL DEFAULT 0
@@ -80,5 +78,3 @@ $$;
 CREATE TRIGGER projects_protect_code
 BEFORE UPDATE OF code ON projects
 FOR EACH ROW EXECUTE FUNCTION protect_project_code();
-
-COMMIT;

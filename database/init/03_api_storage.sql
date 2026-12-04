@@ -1,5 +1,3 @@
-BEGIN;
-
 ALTER TABLE tasks
     ALTER COLUMN employee_id DROP NOT NULL,
     ALTER COLUMN deadline_at DROP NOT NULL,
@@ -15,5 +13,3 @@ CREATE TABLE task_links (
 );
 
 CREATE INDEX task_links_linked_task_id_idx ON task_links (linked_task_id);
-
-COMMIT;
