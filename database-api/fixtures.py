@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from models import Employee, Project, TaskRecord, TaskStatus, TaskType
+from models import EmployeeRead, Project, TaskRecord, TaskStatus, TaskType
 from storage import MemoryTaskRepository
 
 
@@ -12,9 +12,9 @@ def create_demo_repository(today: date) -> MemoryTaskRepository:
         Project(id="project-web", code="WEB", name="Клиент приложения"),
     ]
     employees = [
-        Employee(id="employee-anna", name="Анна Иванова"),
-        Employee(id="employee-ivan", name="Иван Петров"),
-        Employee(id="employee-maria", name="Мария Смирнова"),
+        EmployeeRead(id="employee-anna", first_name="Анна", last_name="Иванова", telegram_user_id=9000000001),
+        EmployeeRead(id="employee-ivan", first_name="Иван", last_name="Петров", telegram_user_id=9000000002),
+        EmployeeRead(id="employee-maria", first_name="Мария", last_name="Смирнова", telegram_user_id=9000000003),
     ]
     tasks = [
         TaskRecord(

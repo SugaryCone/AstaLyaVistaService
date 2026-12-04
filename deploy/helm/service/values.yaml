@@ -1,0 +1,41 @@
+# Use this chart with a component file from deploy/helm/values/.
+workload:
+  kind: Deployment
+  replicas: 1
+  strategy:
+    type: Recreate
+
+# Keep selector labels stable when upgrading an existing release.
+component: ""
+containerName: app
+
+image:
+  reference: ""
+  pullPolicy: IfNotPresent
+  pullSecret: ""
+
+service:
+  portName: http
+  port: 80
+  containerPort: 80
+
+env: {}
+# Each name is both an environment variable and a key in existingSecret.
+secretEnv: []
+existingSecret: ""
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+securityContext: {}
+terminationGracePeriodSeconds: null
+probes: {}
+resources: {}
+
+# Persistent storage is supported for StatefulSet workloads only.
+persistence:
+  enabled: false
+  size: 10Gi
+  # Empty: default StorageClass; "-": no dynamic provisioning.
+  storageClass: ""
+  mountPath: /var/lib/data

@@ -1,9 +1,16 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
+from psycopg.errors import UniqueViolation
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
-from models import TaskCreate, TaskRecord, Project, Employee, TaskType, TaskStatus
+from models import (
+    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
+    TaskCreate, TaskRecord, TaskStatus, TaskType,
+)
 from db_models import TaskDB, ProjectDB, EmployeeDB, task_links
+from storage import ProjectCodeInUse, TelegramIdInUse
 
 # IDs of the read-only dictionaries seeded by 01.sql.
 TASK_TYPES = {TaskType.TASK: 1, TaskType.BUG: 2, TaskType.REQUIREMENT: 3}
@@ -13,6 +20,13 @@ TASK_STATUSES = {
 }
 TYPES_BY_ID = {value: key for key, value in TASK_TYPES.items()}
 STATUSES_BY_ID = {value: key for key, value in TASK_STATUSES.items()}
+
+
+def _database_id(value: str) -> int | None:
+    if not value.isascii() or not value.isdecimal() or len(value) > 19 or value.startswith("0"):
+        return None
+    identifier = int(value)
+    return identifier if identifier <= 2**63 - 1 else None
 
 class PostgresTaskRepository:
     storage_kind = "postgresql"
@@ -49,11 +63,85 @@ class PostgresTaskRepository:
             projects = db.query(ProjectDB).order_by(ProjectDB.id).all()
             return [Project(id=str(p.id), code=p.code, name=p.name) for p in projects]
 
+    def create_project(self, payload: ProjectCreate) -> Project:
+        statement = (
+            insert(ProjectDB).values(**payload.model_dump())
+            .on_conflict_do_nothing(index_elements=[ProjectDB.code])
+            .returning(ProjectDB.id)
+        )
+        with self.transaction():
+            project_id = self._session.get().execute(statement).scalar_one_or_none()
+            if project_id is None:
+                raise ProjectCodeInUse
+            return Project(id=str(project_id), **payload.model_dump())
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None:
+        identifier = _database_id(project_id)
+        if identifier is None:
+            return None
+        with self.transaction():
+            db = self._session.get()
+            project = db.get(ProjectDB, identifier, with_for_update=True)
+            if project is None:
+                return None
+            if payload.name is not None:
+                project.name = payload.name
+            return Project(id=str(project.id), code=project.code, name=project.name)
+
     def list_employees(self) -> list[Employee]:
         with self.transaction():
             db = self._session.get()
             employees = db.query(EmployeeDB).order_by(EmployeeDB.id).all()
             return [Employee(id=str(e.id), name=f"{e.name} {e.surname}") for e in employees]
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
+        statement = (
+            insert(EmployeeDB)
+            .values(name=payload.first_name, surname=payload.last_name, telegram_user_id=payload.telegram_user_id)
+            .on_conflict_do_nothing(index_elements=[EmployeeDB.telegram_user_id])
+            .returning(EmployeeDB.id)
+        )
+        with self.transaction():
+            employee_id = self._session.get().execute(statement).scalar_one_or_none()
+            if employee_id is None:
+                raise TelegramIdInUse
+            return EmployeeRead(id=str(employee_id), **payload.model_dump())
+
+    @staticmethod
+    def _read_employee(employee: EmployeeDB) -> EmployeeRead:
+        return EmployeeRead(
+            id=str(employee.id), first_name=employee.name, last_name=employee.surname,
+            telegram_user_id=employee.telegram_user_id,
+        )
+
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None:
+        with self.transaction():
+            db = self._session.get()
+            employee = db.query(EmployeeDB).filter_by(telegram_user_id=telegram_user_id).one_or_none()
+            return self._read_employee(employee) if employee is not None else None
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
+        identifier = _database_id(employee_id)
+        if identifier is None:
+            return None
+        with self.transaction():
+            db = self._session.get()
+            employee = db.get(EmployeeDB, identifier, with_for_update=True)
+            if employee is None:
+                return None
+            if payload.first_name is not None:
+                employee.name = payload.first_name
+            if payload.last_name is not None:
+                employee.surname = payload.last_name
+            if payload.telegram_user_id is not None:
+                employee.telegram_user_id = payload.telegram_user_id
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                if isinstance(exc.orig, UniqueViolation):
+                    raise TelegramIdInUse from exc
+                raise
+            return self._read_employee(employee)
 
     def _map_to_task_record(self, task_db: TaskDB, db: Session) -> TaskRecord:
         # Map DB IDs to API Enum strings
@@ -83,10 +171,8 @@ class PostgresTaskRepository:
             return [self._map_to_task_record(t, db) for t in tasks]
 
     def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None:
-        if not task_id.isascii() or not task_id.isdecimal() or len(task_id) > 19:
-            return None
-        identifier = int(task_id)
-        if not 0 < identifier <= 2**63 - 1 or str(identifier) != task_id:
+        identifier = _database_id(task_id)
+        if identifier is None:
             return None
         with self.transaction():
             db = self._session.get()
