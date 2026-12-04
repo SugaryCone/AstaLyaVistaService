@@ -4,11 +4,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
 COPY database-api/requirements.txt database-api/requirements.txt
 COPY requirements-test.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-test.txt
 COPY pytest.ini ./
 COPY database-api/*.py database-api/
 COPY database/init/ database/init/
+COPY database/migrate.sh database/migrate.sh
 COPY tests/ tests/
 CMD ["python", "-m", "pytest", "--postgres"]

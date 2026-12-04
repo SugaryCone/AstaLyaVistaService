@@ -1,0 +1,51 @@
+workload:
+  kind: StatefulSet
+
+component: postgresql
+containerName: postgres
+image:
+  # Build from database/Dockerfile; it contains the migration runner and SQL files.
+  reference: database:local
+
+service:
+  portName: postgres
+  port: 5432
+  containerPort: 5432
+
+existingSecret: database-credentials
+secretEnv: [POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB]
+env:
+  # A subdirectory also works on volumes containing lost+found.
+  PGDATA: /var/lib/postgresql/data/pgdata
+
+terminationGracePeriodSeconds: 60
+persistence:
+  enabled: true
+  mountPath: /var/lib/postgresql/data
+
+probes:
+  # Wait for the main PostgreSQL process before running migrations separately.
+  startupProbe:
+    exec:
+      command: [sh, -ec, 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 60
+  readinessProbe:
+    exec:
+      command: [sh, -ec, 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -w -v ON_ERROR_STOP=1 -c "SELECT 1"']
+    periodSeconds: 5
+    timeoutSeconds: 5
+  livenessProbe:
+    exec:
+      command: [sh, -ec, 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi

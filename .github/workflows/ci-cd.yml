@@ -40,14 +40,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check migration filenames
+        run: bash database/migrate.sh --check-names database/init
+
       - name: Run API contract and PostgreSQL tests
         id: tests
         run: |
           docker compose --file compose.test.yaml --project-name astalavista-ci-tests \
             up --build --abort-on-container-exit --exit-code-from tests tests
 
-      - name: Lint the Helm chart
-        run: helm lint --strict deploy/helm/database-api
+      - name: Lint and render the shared Helm chart
+        run: |
+          bash -n scripts/deploy-helm.sh
+          bash -n database/migrate.sh
+          for component in database database-api; do
+            helm lint --strict deploy/helm/service -f "deploy/helm/values/$component.yaml"
+            helm template "$component" deploy/helm/service \
+              -f "deploy/helm/values/$component.yaml" > "$RUNNER_TEMP/$component.yaml"
+          done
 
       - name: Build API and PostgreSQL images
         run: |
@@ -55,7 +65,10 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             database-api
-          docker compose --project-name astalavista-ci build database
+          docker build --tag database:ci --tag astalavista-database:local \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            database
 
       - name: Start API with PostgreSQL and check /health
         id: smoke
@@ -111,23 +124,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Save the tested image
+      - name: Save the tested images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker image save database-api:ci | gzip > "$RUNNER_TEMP/database-api.tar.gz"
+        run: docker image save database-api:ci database:ci | gzip > "$RUNNER_TEMP/service-images.tar.gz"
 
-      - name: Pass the image to the publish job
+      - name: Pass the images to the publish job
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: database-api-image
-          path: ${{ runner.temp }}/database-api.tar.gz
+          name: service-images
+          path: ${{ runner.temp }}/service-images.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
           overwrite: true
 
   publish:
-    name: Publish image to GHCR
+    name: Publish images to GHCR
     needs: checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -135,7 +148,8 @@ jobs:
     permissions:
       packages: write
     outputs:
-      image: ${{ steps.push.outputs.image }}
+      image: ${{ steps.push.outputs.database_api_image }}
+      database_image: ${{ steps.push.outputs.database_image }}
     steps:
       - name: Require protection on main
         if: ${{ !github.ref_protected }}
@@ -145,83 +159,106 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: database-api-image
+          name: service-images
           path: ${{ runner.temp }}
 
-      - name: Push the tested image
+      - name: Push the tested images
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/database-api"
-          tag="$image:sha-$GITHUB_SHA"
-          docker image load --input "$RUNNER_TEMP/database-api.tar.gz"
-          docker image tag database-api:ci "$tag"
+          docker image load --input "$RUNNER_TEMP/service-images.tar.gz"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker image push "$tag" | tee "$RUNNER_TEMP/push.log"
-          digest=$(awk '$2 == "digest:" { print $3 }' "$RUNNER_TEMP/push.log")
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'image=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
-          printf 'Published `%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          for component in database-api database; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}/$component"
+            tag="$image:sha-$GITHUB_SHA"
+            docker image tag "$component:ci" "$tag"
+            docker image push "$tag" | tee "$RUNNER_TEMP/push.log"
+            digest=$(awk '$2 == "digest:" { print $3 }' "$RUNNER_TEMP/push.log")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s_image=%s@%s\n' "${component//-/_}" "$image" "$digest" >> "$GITHUB_OUTPUT"
+            printf 'Published `%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   deploy:
     name: Deploy to Minikube with Helm
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: production
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      DATABASE_IMAGE: ${{ needs.publish.outputs.database_image }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      IMAGE_PULL_SECRET: ${{ secrets.DEPLOY_IMAGE_PULL_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Deploy the chart over SSH
+      - name: Check deployment commit
+        id: revision
         env:
-          IMAGE: ${{ needs.publish.outputs.image }}
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          IMAGE_PULL_SECRET: ${{ secrets.DEPLOY_IMAGE_PULL_SECRET }}
-          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
           if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
             echo 'A newer commit is on main. Skipping this deployment.'
+            echo 'current=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo 'current=true' >> "$GITHUB_OUTPUT"
 
+      - name: Validate deployment settings
+        if: steps.revision.outputs.current == 'true'
+        run: |
           : "${DEPLOY_HOST:?Set DEPLOY_HOST}" "${DEPLOY_USER:?Set DEPLOY_USER}"
-          : "${SSH_PRIVATE_KEY:?Set DEPLOY_SSH_KEY}" "${SSH_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}"
           [[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+          [[ "$DATABASE_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
           if [[ -n "$IMAGE_PULL_SECRET" && ! "$IMAGE_PULL_SECRET" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
             echo '::error::DEPLOY_IMAGE_PULL_SECRET must be a Kubernetes Secret name.'
             exit 1
           fi
 
+      - name: Prepare SSH credentials
+        if: steps.revision.outputs.current == 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          : "${SSH_PRIVATE_KEY:?Set DEPLOY_SSH_KEY}" "${SSH_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}"
           umask 077
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/deploy-key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/deploy-known-hosts"
-          trap 'rm -f "$RUNNER_TEMP/deploy-key" "$RUNNER_TEMP/deploy-known-hosts"' EXIT
 
-          chart_dir=$(mktemp -d)
-          helm package deploy/helm/database-api --destination "$chart_dir"
+      - name: Package shared Helm chart and values
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/helm-bundle/values"
+          helm package deploy/helm/service --destination "$RUNNER_TEMP/helm-bundle"
+          cp deploy/helm/values/*.yaml "$RUNNER_TEMP/helm-bundle/values/"
+          tar -czf "$RUNNER_TEMP/helm-bundle.tgz" -C "$RUNNER_TEMP/helm-bundle" .
 
-          remote_script=$(cat <<'DEPLOY'
-          set -euo pipefail
-          chart=$(mktemp --suffix=.tgz)
-          trap 'rm -f "$chart"' EXIT
-          cat > "$chart"
-          helm upgrade --install database-api "$chart" \
-            --kube-context astalavista --namespace astalavista \
-            --set-string "image.reference=$1" \
-            --set-string "image.pullSecret=$2" \
-            --atomic --timeout 4m --history-max 10
-          DEPLOY
-          )
-          printf -v remote_command 'bash -c %q -- %q %q' "$remote_script" "$IMAGE" "$IMAGE_PULL_SECRET"
-          cat "$chart_dir"/*.tgz | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+      - name: Deploy PostgreSQL over SSH
+        if: steps.revision.outputs.current == 'true'
+        run: bash scripts/deploy-helm.sh database "$DATABASE_IMAGE"
+
+      - name: Apply database migrations over SSH
+        if: steps.revision.outputs.current == 'true'
+        timeout-minutes: 5
+        run: |
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/deploy-known-hosts" \
             -i "$RUNNER_TEMP/deploy-key" -p "$DEPLOY_PORT" -l "$DEPLOY_USER" \
-            -- "$DEPLOY_HOST" "$remote_command"
+            -- "$DEPLOY_HOST" \
+            'minikube -p astalavista kubectl -- -n astalavista exec database-0 -c postgres -- bash /usr/local/bin/migrate-database'
+
+      - name: Deploy API over SSH
+        if: steps.revision.outputs.current == 'true'
+        run: bash scripts/deploy-helm.sh database-api "$IMAGE"
+
+      - name: Remove SSH credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy-key" "$RUNNER_TEMP/deploy-known-hosts"
