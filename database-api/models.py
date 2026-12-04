@@ -37,10 +37,30 @@ class Employee(BaseModel):
     name: str
 
 
+NameText = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
+ProjectCode = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[^\x00]+$")]
+TelegramUserId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1, examples=[9000000004])]
+
+
+class ProjectCreate(InputModel):
+    code: ProjectCode
+    name: NameText
+
+
+class EmployeeCreate(InputModel):
+    first_name: NameText
+    last_name: NameText
+    telegram_user_id: TelegramUserId
+
+
+class EmployeeRead(EmployeeCreate):
+    id: str
+
+
 class TaskCreate(InputModel):
     type: TaskType = Field(description="task — задача; bug — ошибка; requirement — требование")
-    project_id: str = Field(min_length=1, examples=["project-asta"])
-    assignee_id: str | None = Field(default=None, min_length=1, examples=["employee-anna"])
+    project_id: str = Field(min_length=1, examples=["1"])
+    assignee_id: str | None = Field(default=None, min_length=1, examples=["1"])
     description: str = Field(min_length=1, examples=["Подготовить описание API"])
     status: TaskStatus = TaskStatus.REGISTERED
     linked_task_ids: list[str] = Field(default_factory=list, description="ID связанных задач")
@@ -60,6 +80,37 @@ def _patch_schema(schema: dict[str, Any]) -> None:
     for name, field_schema in schema.get("properties", {}).items():
         if name not in {"assignee_id", "due_date"}:
             field_schema.pop("default", None)
+
+
+class EmployeeUpdate(InputModel):
+    """Передайте хотя бы одно поле. Значение null недопустимо."""
+
+    model_config = ConfigDict(json_schema_extra=_patch_schema)
+    first_name: NameText | SkipJsonSchema[None] = None
+    last_name: NameText | SkipJsonSchema[None] = None
+    telegram_user_id: TelegramUserId | SkipJsonSchema[None] = None
+
+    @model_validator(mode="after")
+    def validate_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Укажите хотя бы одно поле сотрудника")
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"Поле {field} не может быть null")
+        return self
+
+
+class ProjectUpdate(InputModel):
+    model_config = ConfigDict(json_schema_extra=_patch_schema)
+
+    name: NameText | SkipJsonSchema[None] = None
+
+    @field_validator("name")
+    @classmethod
+    def reject_explicit_null(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Поле проекта не может быть null")
+        return value
 
 
 class TaskUpdate(InputModel):
@@ -98,7 +149,7 @@ class TaskRecord(TaskCreate):
     """Validated task stored by a repository, without time-dependent flags."""
 
     id: str
-    number: str
+    number: str = Field(description="Назначается автоматически: <Код проекта>-<Порядковый номер>")
 
 
 class TaskRead(TaskRecord):

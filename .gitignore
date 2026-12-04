@@ -9,9 +9,11 @@ __pycache__/
 .venv/
 .tools/
 .cache/
-.pytest_cache/
 .ruff_cache/
+.pytest_cache/
+.test-results/
 .coverage
+.coverage.*
 htmlcov/
 *.egg-info/
 build/

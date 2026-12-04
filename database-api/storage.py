@@ -4,35 +4,64 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from threading import RLock
 from typing import Protocol
+from uuid import uuid4
 
-from models import Employee, Project, TaskRecord
+from models import (
+    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate, TaskCreate, TaskRecord,
+)
+
+
+class TelegramIdInUse(Exception):
+    """The requested Telegram account already belongs to an employee."""
+
+
+class ProjectCodeInUse(Exception):
+    """The requested code already belongs to a project."""
 
 
 class TaskRepository(Protocol):
+    storage_kind: str
+
     def transaction(self) -> AbstractContextManager[None]: ...
+
+    def check_health(self) -> None: ...
+
+    def close(self) -> None: ...
 
     def list_projects(self) -> list[Project]: ...
 
+    def create_project(self, payload: ProjectCreate) -> Project: ...
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None: ...
+
     def list_employees(self) -> list[Employee]: ...
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead: ...
+
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None: ...
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None: ...
 
     def list_tasks(self) -> list[TaskRecord]: ...
 
-    def get_task(self, task_id: str) -> TaskRecord | None: ...
+    def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None: ...
 
-    def save_task(self, task: TaskRecord) -> None: ...
+    def create_task(self, payload: TaskCreate) -> TaskRecord: ...
+
+    def save_task(self, task: TaskRecord) -> TaskRecord: ...
 
     def delete_task(self, task_id: str) -> None: ...
 
-    def next_number(self, project_id: str) -> str: ...
-
 
 class MemoryTaskRepository:
+    storage_kind = "memory"
+
     def __init__(
-        self, projects: list[Project], employees: list[Employee], tasks: list[TaskRecord]
+        self, projects: list[Project], employees: list[EmployeeRead], tasks: list[TaskRecord]
     ) -> None:
         self._lock = RLock()
         self._projects = {project.id: project.model_copy(deep=True) for project in projects}
-        self._employees = [employee.model_copy(deep=True) for employee in employees]
+        self._employees = {e.id: e.model_copy(deep=True) for e in employees}
         self._tasks = {task.id: task.model_copy(deep=True) for task in tasks}
         self._counters = {project.id: 0 for project in projects}
         for task in tasks:
@@ -44,25 +73,85 @@ class MemoryTaskRepository:
         with self._lock:
             yield
 
+    def check_health(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
     def list_projects(self) -> list[Project]:
         return [project.model_copy(deep=True) for project in self._projects.values()]
 
+    def create_project(self, payload: ProjectCreate) -> Project:
+        if any(project.code == payload.code for project in self._projects.values()):
+            raise ProjectCodeInUse
+        project = Project(id=str(uuid4()), **payload.model_dump())
+        self._projects[project.id] = project
+        self._counters[project.id] = 0
+        return project.model_copy()
+
+    def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None:
+        project = self._projects.get(project_id)
+        if project is None:
+            return None
+        if payload.name is not None:
+            project.name = payload.name
+        return project.model_copy()
+
     def list_employees(self) -> list[Employee]:
-        return [employee.model_copy(deep=True) for employee in self._employees]
+        return [
+            Employee(id=e.id, name=f"{e.first_name} {e.last_name}") for e in self._employees.values()
+        ]
+
+    def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None:
+        for employee in self._employees.values():
+            if employee.telegram_user_id == telegram_user_id:
+                return employee.model_copy()
+        return None
+
+    def _ensure_telegram_id_available(self, telegram_user_id: int) -> None:
+        if self.get_employee_by_telegram_id(telegram_user_id) is not None:
+            raise TelegramIdInUse
+
+    def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
+        self._ensure_telegram_id_available(payload.telegram_user_id)
+        employee = EmployeeRead(id=str(uuid4()), **payload.model_dump())
+        self._employees[employee.id] = employee
+        return employee.model_copy()
+
+    def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
+        employee = self._employees.get(employee_id)
+        if employee is None:
+            return None
+        if payload.telegram_user_id is not None and employee.telegram_user_id != payload.telegram_user_id:
+            self._ensure_telegram_id_available(payload.telegram_user_id)
+        employee = employee.model_copy(update=payload.model_dump(exclude_unset=True))
+        self._employees[employee_id] = employee
+        return employee.model_copy()
 
     def list_tasks(self) -> list[TaskRecord]:
         return [task.model_copy(deep=True) for task in self._tasks.values()]
 
-    def get_task(self, task_id: str) -> TaskRecord | None:
+    def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None:
         task = self._tasks.get(task_id)
         return task.model_copy(deep=True) if task is not None else None
 
-    def save_task(self, task: TaskRecord) -> None:
+    def create_task(self, payload: TaskCreate) -> TaskRecord:
+        task = TaskRecord(
+            **payload.model_dump(), id=str(uuid4()), number=self._next_number(payload.project_id)
+        )
+        return self.save_task(task)
+
+    def save_task(self, task: TaskRecord) -> TaskRecord:
+        original = self._tasks.get(task.id)
+        if original is not None and original.project_id != task.project_id:
+            task = task.model_copy(update={"number": self._next_number(task.project_id)})
         self._tasks[task.id] = task.model_copy(deep=True)
+        return task.model_copy(deep=True)
 
     def delete_task(self, task_id: str) -> None:
         del self._tasks[task_id]
 
-    def next_number(self, project_id: str) -> str:
+    def _next_number(self, project_id: str) -> str:
         self._counters[project_id] += 1
         return f"{self._projects[project_id].code}-{self._counters[project_id]}"
