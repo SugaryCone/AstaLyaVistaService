@@ -48,57 +48,6 @@ def format_info(task: dict) -> str:
             "\n"
             f"<b>Связанные задачи: ({len(task["linked_task_ids"])})</b> \n")
 
-
-MAX_BUTTON_TEXT_LEN = 50
-TASKS_PER_PAGE = 10
-def get_tasks_keyboard(page: int, tasks: list) -> InlineKeyboardBuilder:
-    builder = InlineKeyboardBuilder()
-    
-    builder.row(
-        InlineKeyboardButton(text="Фильтрация", callback_data="task:filter_next"),
-        InlineKeyboardButton(text="Сортировка", callback_data="task:sort_next"),
-    )
-
-    total_pages = (len(tasks) + TASKS_PER_PAGE - 1) // TASKS_PER_PAGE
-    if page < 1: page = 1
-    if page > total_pages: page = total_pages
-    
-    prev_page = page - 1 if page > 1 else total_pages
-    next_page = page + 1 if page < total_pages else 1
-    
-    pagination_row = [
-        InlineKeyboardButton(text="<", callback_data=f"task:page:{prev_page}"),
-        InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="task:set_page"),
-        InlineKeyboardButton(text=">", callback_data=f"task:page:{next_page}")
-    ]
-    
-    builder.row(*pagination_row)
-    
-    start_idx = (page - 1) * TASKS_PER_PAGE
-    end_idx = start_idx + TASKS_PER_PAGE
-    page_tasks = tasks[start_idx:end_idx]
-    
-    for task in page_tasks:
-        description = task["description"]
-        if len(description) > MAX_BUTTON_TEXT_LEN:
-            description = description[:MAX_BUTTON_TEXT_LEN] + "…"
-        btn_text = f"#{task["id"]} {description}"
-        builder.row(InlineKeyboardButton(text=btn_text, callback_data=f"task:select:{task["id"]}"))
-
-    builder.row(*pagination_row)
-    
-    return builder
-
-@router.callback_query(F.data.startswith("task:page:"))
-async def process_pagination(callback: CallbackQuery):
-    logger.info("task: Page select callback")
-    pass
-
-@router.callback_query(F.data.startswith("task:select:"))
-async def process_task_select(callback: CallbackQuery):
-    logger.info("task: Task select callback")
-    pass
-
 @router.message(Command("task"))
 async def cmd_task(message: Message) -> None:
     parts = message.text.split(" ")
