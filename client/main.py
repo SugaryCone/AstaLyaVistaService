@@ -1,15 +1,22 @@
+from handlers.util.userscope import UserScopeMiddleware
+from api import close_api_session
+
 from dotenv import load_dotenv
 from os import getenv
 import sys
 
 import asyncio
-from handlers import start, hhelp
+from handlers import start, helpme, util
 from loguru import logger
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+
+async def on_shutdown():
+    await close_api_session()
 
 async def main() -> None:
     proxy = getenv("CLIENT_BOT_PROXY")
@@ -19,8 +26,11 @@ async def main() -> None:
         session=AiohttpSession(proxy=proxy),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher()
-    dp.include_routers(start.router, hhelp.router)
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.shutdown.register(on_shutdown)
+    dp.update.middleware(UserScopeMiddleware())
+    dp.include_routers(start.router, helpme.router)
+
     logger.info("Polling started")
     await dp.start_polling(bot)
 
