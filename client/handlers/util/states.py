@@ -4,13 +4,17 @@ class Start(StatesGroup):
     name = State()
     surname = State()
 
+class Help(StatesGroup):
+    overview = State()
+
+class Pager(StatesGroup):
+    goto = State()
+
 class Tasks(StatesGroup):
     overview = State()
-    exact_page = State()
 
 class Task(StatesGroup):
     overview = State()
-    exact_page = State()
 
 class TaskNew(StatesGroup):
     overview = State()
@@ -23,12 +27,10 @@ class TaskNew(StatesGroup):
 
 class Projects(StatesGroup):
     overview = State()
-    exact_page = State()
     new_project = State()
     select = State()
 
 class Employees(StatesGroup):
     overview = State()
-    exact_page = State()
     new_employee = State()
     select = State()

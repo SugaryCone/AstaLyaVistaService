@@ -1,12 +1,10 @@
-from .states import Start
-from . import hhelp
+from .util.states import Start
+from . import helpme
 
 from aiogram import Router
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
-
-from loguru import logger
 
 router = Router()
 
@@ -23,12 +21,11 @@ async def _process_name(message: Message, state: FSMContext) -> None:
 @router.message(Start.surname)
 async def _process_surname(message: Message, state: FSMContext) -> None:
     name = (await state.get_data())["register_name"]
-    await state.clear()
+    await state.set_state(Help.overview)
     surname = message.text
     # TODO: actally register the user
-    logger.info(f"New user was registered: {message.from_user.id} as {surname} {name} @{message.from_user.username}")
     await message.answer(f"Вы зарегистрированы: {surname} {name}.")
-    await hhelp.command(message)
+    await helpme.command(message, state)
 
 @router.message(CommandStart())
 async def command(message: Message, state: FSMContext) -> None:
@@ -39,3 +36,4 @@ async def command(message: Message, state: FSMContext) -> None:
         await message.answer("Введите ваше имя")
         return
     await message.answer("Вы уже зарегистрированы.")
+    await helpme.command(message, state)
