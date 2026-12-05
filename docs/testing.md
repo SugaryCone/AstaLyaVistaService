@@ -78,6 +78,10 @@ docker compose -f compose.test.yaml down --volumes
 
 ## PostgreSQL в Docker и тесты из локального Python
 
+Для тестов миграций в локальном окружении также нужны Bash, `psql`, `sed` и
+`sha256sum` в `PATH`. В Windows используйте Bash из Git Bash. В тестовом
+Docker-образе эти инструменты устанавливаются при сборке.
+
 ```powershell
 docker compose -f compose.test.yaml up -d --wait postgres
 $env:TEST_DATABASE_URL = 'postgresql+psycopg://asta_test:test-only-password@127.0.0.1:55432/astalavista_test_admin'
@@ -211,7 +215,18 @@ SQL-скриптов. Остальные тесты получают ID спра
 
 ## CI
 
+Сразу после checkout шаг `Check migration filenames` проверяет формат имён
+SQL-файлов и уникальность номеров командой
+`bash database/migrate.sh --check-names database/init`. Проверка не требует БД
+или её учётных данных и выполняется в том числе для pull request.
+
 Job `API checks` запускает общий набор и проверки PostgreSQL в тестовом Compose,
-затем проверяет сборку производственного образа и выполняет HTTP-сценарий против
-него. При сбое доступны логи контейнеров, JUnit и покрытие в артефакте
-`api-test-reports`. Публикация образа по-прежнему зависит от успешного `API checks`.
+включая первичное применение миграций, повторный запуск без изменения данных,
+новую миграцию, откат при ошибке, защиту выполненных файлов и параллельные запуски;
+проверяет общий чарт `deploy/helm/service` с файлами values для `database`
+и `database-api` через `helm lint --strict` и `helm template`, включая
+подключение API через Secret, а также синтаксис общего `scripts/deploy-helm.sh`.
+Затем CI собирает производственные образы API и БД и выполняет HTTP-сценарий против них.
+При сбое доступны логи контейнеров, JUnit и покрытие в артефакте
+`api-test-reports`. Публикация обоих проверенных образов зависит от успешного
+`API checks`. Рендеринг чартов не заменяет проверку установки в Kubernetes.

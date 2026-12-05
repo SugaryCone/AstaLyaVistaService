@@ -2,16 +2,33 @@ name: astalavista
 
 services:
   database:
+    image: astalavista-database:local
     build:
       context: ./database
     ports:
       - "5432:5432"
-    environment:
+    environment: &database-environment
       POSTGRES_USER: taskUser
       POSTGRES_PASSWORD: jnwjfn31223nd_q3d
       POSTGRES_DB: TaskBase
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrations:
+    image: astalavista-database:local
+    build:
+      context: ./database
+    command: ["bash", "/usr/local/bin/migrate-database"]
+    environment:
+      <<: *database-environment
+      PGHOST: database
+    depends_on:
+      database:
+        condition: service_healthy
   database-api:
     build:
       context: ./database-api
@@ -21,7 +38,8 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://taskUser:jnwjfn31223nd_q3d@database:5432/TaskBase}
     depends_on:
-      - database
+      migrations:
+        condition: service_completed_successfully
     restart: on-failure
     init: true
 

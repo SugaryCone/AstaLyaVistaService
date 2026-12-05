@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "workload": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["Deployment", "StatefulSet"]},
+        "replicas": {"type": "integer", "minimum": 1},
+        "strategy": {"type": "object"}
+      }
+    },
+    "component": {"type": "string"},
+    "containerName": {"type": "string", "minLength": 1},
+    "image": {
+      "type": "object",
+      "properties": {
+        "reference": {"type": "string", "minLength": 1},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
+        "pullSecret": {"type": "string"}
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "portName": {"type": "string", "minLength": 1},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "containerPort": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "env": {"type": "object", "additionalProperties": {"type": "string"}},
+    "secretEnv": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "existingSecret": {"type": "string"},
+    "terminationGracePeriodSeconds": {"type": ["integer", "null"], "minimum": 0},
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startupProbe": {"type": "object"},
+        "readinessProbe": {"type": "object"},
+        "livenessProbe": {"type": "object"}
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "size": {"type": "string", "minLength": 1},
+        "storageClass": {"type": "string"},
+        "mountPath": {"type": "string", "pattern": "^/"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"workload": {"properties": {"kind": {"const": "StatefulSet"}}}}},
+      "then": {
+        "properties": {
+          "workload": {"properties": {"replicas": {"const": 1}}},
+          "persistence": {"properties": {"enabled": {"const": true}}}
+        }
+      },
+      "else": {"properties": {"persistence": {"properties": {"enabled": {"const": false}}}}}
+    },
+    {
+      "if": {"properties": {"secretEnv": {"minItems": 1}}},
+      "then": {"properties": {"existingSecret": {"minLength": 1}}}
+    }
+  ]
+}

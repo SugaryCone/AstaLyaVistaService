@@ -1,0 +1,46 @@
+containerName: database-api
+image:
+  reference: database-api:local
+
+service:
+  portName: http
+  port: 8000
+  containerPort: 8000
+
+existingSecret: database-credentials
+secretEnv: [DATABASE_URL]
+env:
+  APP_TIMEZONE: Europe/Moscow
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+probes:
+  startupProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 2
+    failureThreshold: 15
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 5
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
