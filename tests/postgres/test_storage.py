@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from threading import Barrier
 
 import psycopg
@@ -98,16 +99,22 @@ def test_parallel_creates_have_unique_persisted_numbers(database_url, app_factor
 
     def create(index):
         # Independent application/session per worker; real database transactions and locks.
-        with TestClient(app_factory(database_url)) as worker:
-            barrier.wait()
-            response = worker.post("/api/v1/tasks", json={
-                "type": "task", "project_id": project_id, "description": f"Concurrent {index}",
-            })
-            assert response.status_code == 201, response.text
-            return response.json()
+        barrier.wait()
+        response = workers[index].post("/api/v1/tasks", json={
+            "type": "task", "project_id": project_id, "description": f"Concurrent {index}",
+        })
+        assert response.status_code == 201, response.text
+        return response.json()
 
-    with ThreadPoolExecutor(max_workers=count) as executor:
-        created = list(executor.map(create, range(count)))
+    with ExitStack() as stack:
+        # Avoid concurrent framework schema initialization during test setup.
+        workers = [stack.enter_context(TestClient(app_factory(database_url))) for _ in range(count)]
+        for worker in workers:
+            # Included routes are initialized lazily on the first API request.
+            ready = worker.get("/api/v1/tasks")
+            assert ready.status_code == 200, ready.text
+        with ThreadPoolExecutor(max_workers=count) as executor:
+            created = list(executor.map(create, range(count)))
     assert len({task["id"] for task in created}) == count
     assert len({task["number"] for task in created}) == count
     response = postgres_client.get("/api/v1/tasks")
