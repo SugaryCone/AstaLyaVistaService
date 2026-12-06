@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .userscope import UserScopeBase
+from .ctxfilter import ContextFilter
 from . import states
 
 from enum import Enum
@@ -14,6 +15,8 @@ from aiogram import F, Router
 from aiogram.fsm.state import State
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import CallbackQuery, Message, Update
+
+from loguru import logger
 
 class Pager(UserScopeBase):
     page_current: int
@@ -31,6 +34,7 @@ class Pager(UserScopeBase):
         select = "select"
 
     class ControlCallback(CallbackData, prefix="pager"):
+        context_prefix: str
         action: Action
         entry_id: str | None = None
     
@@ -43,17 +47,18 @@ class Pager(UserScopeBase):
             self.page_current = self.page_current + 1
         elif callback_data.action == Pager.Action.page_previous:
             self.page_current = self.page_current - 1
-        # await callback.answer()
         raise SkipHandler
     
     async def _callback_goto(self, callback: CallbackQuery, state: FSMContext) -> None:
         state_stack = (await state.get_data())["state_stack"]
-        state_stack.append(await state.get_state())
+        previous_state = await state.get_state()
+        state_stack.append(previous_state)
         await state.update_data(state_stack=state_stack)
         await state.set_state(states.Pager.goto)
         await callback.message.edit_text(text="Введите номер страницы")
 
     async def _callback_goto_page(self, message: Message, state: FSMContext, bot: Bot, dispatcher: Dispatcher, event_update: Update) -> None:
+        logger.info(f"_callback_goto_page from {self._instance_key}")
         try:
             page = int(message.text)
         except Exception:
@@ -73,22 +78,23 @@ class Pager(UserScopeBase):
         self.characters_per_entry = characters_per_entry
         router.callback_query.register(
             self._callback_pagination,
-            Pager.ControlCallback.filter(F.action == Pager.Action.page_next),
+            Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.page_next)),
             StateFilter(context_state)
         )
         router.callback_query.register(
             self._callback_pagination,
-            Pager.ControlCallback.filter(F.action == Pager.Action.page_previous),
+            Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.page_previous)),
             StateFilter(context_state)
         )
         router.callback_query.register(
             self._callback_goto,
-            Pager.ControlCallback.filter(F.action == Pager.Action.goto),
+            Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.goto)),
             StateFilter(context_state)
         )
         router.message.register(
             self._callback_goto_page,
-            StateFilter(states.Pager.goto)
+            StateFilter(states.Pager.goto),
+            ContextFilter(context_state)
         )
 
     def render(self, builder: InlineKeyboardBuilder, content: list[Entry]) -> InlineKeyboardBuilder:
@@ -96,13 +102,13 @@ class Pager(UserScopeBase):
         self.page_current = self._page_clamp(self.page_current, num_pages)
         row_controls = [
             InlineKeyboardButton(text="<",
-                callback_data=Pager.ControlCallback(action=Pager.Action.page_previous).pack()
+                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.page_previous).pack()
             ),
             InlineKeyboardButton(text=f"{self.page_current}/{num_pages}",
-                callback_data=Pager.ControlCallback(action=Pager.Action.goto).pack()
+                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.goto).pack()
             ),
             InlineKeyboardButton(text=">",
-                callback_data=Pager.ControlCallback(action=Pager.Action.page_next).pack()
+                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.page_next).pack()
             )
         ]
 
@@ -114,7 +120,7 @@ class Pager(UserScopeBase):
             if len(content) > self.characters_per_entry:
                 content = content[:self.characters_per_entry] + "…"
             builder.row(InlineKeyboardButton(text=content,
-                callback_data=Pager.ControlCallback(action=Pager.Action.select, entry_id=entry["id"]).pack()
+                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.select, entry_id=entry["id"]).pack()
             ))
         builder.row(*row_controls)
 
