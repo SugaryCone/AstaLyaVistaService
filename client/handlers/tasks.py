@@ -32,16 +32,26 @@ async def _update() -> tuple[str, InlineKeyboardMarkup | None]:
     return (f"Всего задач: {len(tasks)}", markup)
 
 @router.message(Command("tasks"))
-@router.message(Tasks.overview, ~F.message.startswith("/"))
+@router.message(Tasks.overview, ~F.text.startswith("/"))
 async def command(message: Message, state: FSMContext) -> None:
     await state.set_state(Tasks.overview)
     text, markup = await _update()
     await message.answer(text, reply_markup=markup)
 
-@router.callback_query(Tasks.overview, Pager.ControlCallback.filter(F.action == Pager.Action.select))
-async def _callback_entry(callback: CallbackQuery, callback_data: Pager.ControlCallback, dispatcher: Dispatcher, state: FSMContext, bot: Bot, event_update: Update) -> None:
+@router.callback_query(Tasks.overview, Pager.ControlCallback.filter(
+    (F.context_prefix == "tasks") & (F.action == Pager.Action.select)))
+async def _callback_entry(
+    callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext,
+    dispatcher: Dispatcher, bot: Bot, event_update: Update
+) -> None:
+    data = await state.get_data()
+    entry_stack = data["entry_stack"]
+    entry_stack = [callback_data.entry_id]
+    state_stack = data["state_stack"]
+    state_stack.append(Tasks.overview)
+    await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
     await state.set_state(Task.overview)
-    asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update, callback_data=callback_data))
+    asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
 
 @router.callback_query(Tasks.overview)
 async def _callback_contextual(callback: CallbackQuery, state: FSMContext) -> None:

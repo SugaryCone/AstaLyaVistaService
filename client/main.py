@@ -27,8 +27,9 @@ from typing import Any
 class CustomMemoryStorage(MemoryStorage):
     async def get_data(self, key: StorageKey) -> dict[str, Any]:
         data = await super().get_data(key)
-        if "state_stack" not in data:
-            data = {**data, "state_stack": []}
+        if "state_stack" not in data: 
+            # that means new user is talking to us, so we add all the fields
+            data = {**data, "state_stack": [], "entry_stack": []}
             await self.set_data(key, data)
         return data
 
