@@ -13,7 +13,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram import F, Router
 from aiogram.fsm.state import State
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, Update
 
 class Pager(UserScopeBase):
     page_current: int
@@ -33,7 +33,7 @@ class Pager(UserScopeBase):
 
     class ControlCallback(CallbackData, prefix="pager"):
         action: Action
-        # entry_id: str | None
+        entry_id: str | None = None
     
     @staticmethod
     def _page_clamp(page: int, num_pages: int) -> int:
@@ -91,9 +91,15 @@ class Pager(UserScopeBase):
         num_pages = (len(content) + self.entries_per_page - 1) // self.entries_per_page
         self.page_current = self._page_clamp(self.page_current, num_pages)
         row_controls = [
-            InlineKeyboardButton(text="<", callback_data="pager:page_previous"),
-            InlineKeyboardButton(text=f"{self.page_current}/{num_pages}", callback_data="pager:goto"),
-            InlineKeyboardButton(text=">", callback_data="pager:page_next")
+            InlineKeyboardButton(text="<",
+                callback_data=Pager.ControlCallback(action=Pager.Action.page_previous).pack()
+            ),
+            InlineKeyboardButton(text=f"{self.page_current}/{num_pages}",
+                callback_data=Pager.ControlCallback(action=Pager.Action.goto).pack()
+            ),
+            InlineKeyboardButton(text=">",
+                callback_data=Pager.ControlCallback(action=Pager.Action.page_next).pack()
+            )
         ]
 
         builder.row(*row_controls)
@@ -103,8 +109,9 @@ class Pager(UserScopeBase):
             content = entry["content"]
             if len(content) > self.characters_per_entry:
                 content = content[:self.characters_per_entry] + "…"
-            entry_id = entry["id"]
-            builder.row(InlineKeyboardButton(text=content, callback_data=f"pager:select:{entry_id}"))
+            builder.row(InlineKeyboardButton(text=content,
+                callback_data=Pager.ControlCallback(action=Pager.Action.select, entry_id=entry["id"]).pack()
+            ))
         builder.row(*row_controls)
 
         return builder

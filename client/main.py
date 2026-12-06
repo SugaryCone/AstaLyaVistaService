@@ -1,4 +1,5 @@
 from handlers.util.userscope import UserScopeMiddleware
+# from handlers.util.cmdpriority import CommandPriorityMiddleware
 from api import close_api_session
 
 from dotenv import load_dotenv
@@ -10,7 +11,8 @@ from handlers import (
     util,
     start,
     helpme,
-    tasks
+    tasks,
+    task
 )
 from loguru import logger
 
@@ -33,8 +35,9 @@ async def main() -> None:
     )
     dp = Dispatcher(storage=MemoryStorage())
     dp.shutdown.register(on_shutdown)
+    # dp.message.outer_middleware(CommandPriorityMiddleware())
     dp.update.middleware(UserScopeMiddleware())
-    dp.include_routers(start.router, helpme.router, tasks.router)
+    dp.include_routers(start.router, helpme.router, tasks.router, task.router)
 
     logger.info("Polling started")
     await dp.start_polling(bot)

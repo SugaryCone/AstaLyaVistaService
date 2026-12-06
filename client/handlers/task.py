@@ -1,9 +1,16 @@
-from . import api
+from .util.pager import Pager
+from .util.states import Task
 
-from aiogram import Dispatcher
+import api
+import aiohttp
+
+from aiogram import html, Bot, Router
 from aiogram.filters import Command
-from aiogram.types import Message, InlineKeyboardButton
+from aiogram.types import CallbackQuery, Message
+from aiogram.fsm.context import FSMContext
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+import aiogram.utils.formatting as fmt
+
 from loguru import logger
 
 TASK_TYPE = {
@@ -21,46 +28,62 @@ TASK_STATUS = {
 }
 
 router = Router()
+pager = Pager(context_prefix="task", router=router, state=Task.overview)
 
-def format_info(task: dict) -> str:
+async def format_info(task: dict, bot: Bot) -> fmt.Text:
     try:
-        project_name = api.get_search_project(task["project_id"])["name"]
-    except api.APIError:
-        project_name = "<i>Без названия</i>"
+        project = await api.get_search_project(task["project_id"])
+        project_name = project["name"]
+    except aiohttp.ClientResponseError:
+        project_name = html.italic("Без названия")
     
     try:
-        employee_name = f"<a href=\"https://t.me/{task["assignee_id"]}\">{api.get_search_employee(task["assignee_id"])["name"]}</a>"
-    except api.APIError:
-        employee_name = "<i>Не установлен</i>"
+        # employee = await api.get_search_employee(task["assignee_id"])
+        # name = employee["first_name"] + " " + employee["last_name"]
+        # telegram_username = (await bot.get_chat(employee["telegram_id"])).username
+        # employee_name = html.link(name, f"https://t.me/{telegram_username}") if telegram_username is not None else name + html.italic("(без username)")
+        employee_name = (await api.get_search_employee(task["assignee_id"]))["name"]
 
-    return (f"<b>Задача:</b> {task["id"]} ({task["number"]})\n"
-            f"<b>Статус:</b> {TASK_STATUS[task["status"]]}\n"
-            f"<b>Тип:</b> {TASK_TYPE[task["type"]]}\n"
-            f"<b>Проект:</b> {project_name}\n"
-            f"<b>Исполнитель:</b> {employee_name}\n"
-            "\n"
-            f"<b>Описание:</b> {task["description"]}\n"
-            "\n"
-            f"<b>Открыта:</b> {"да" if task["is_open"] else "нет"}\n"
-            f"<b>Просрочена:</b> {"да" if task["is_overdue"] else "нет"}\n"
-            f"<b>Времени затрачено (мин):</b> {task["spent_minutes"]}\n"
-            f"<b>Выполнить до:</b> {task["due_date"]}\n"
-            "\n"
-            f"<b>Связанные задачи: ({len(task["linked_task_ids"])})</b> \n")
+    except aiohttp.ClientResponseError:
+        employee_name = html.italic("Не установлен")
+
+    return fmt.as_list(
+        fmt.as_key_value("Задача", task["id"]),
+        fmt.as_key_value("Статус", TASK_STATUS[task["status"]]),
+        fmt.as_key_value("Тип", TASK_TYPE[task["type"]]),
+        fmt.as_key_value("Проект", project_name),
+        fmt.as_key_value("Исполнитель", employee_name),
+        fmt.as_key_value("Описание", task["description"]),
+        fmt.as_key_value("Открыта", "да" if task["is_open"] else "нет"),
+        fmt.as_key_value("Просрочена", "да" if task["is_overdue"] else "нет"),
+        fmt.as_key_value("Времени затрачено (мин)", task["spent_minutes"]),
+        fmt.as_key_value("Выполнить до", task["due_date"]),
+        fmt.as_key_value("Связанных задач", len(task["linked_task_ids"]))
+    )
+
+async def direct(message: Message, state: FSMContext, bot: Bot, task_id: str) -> None:
+    await state.set_state(Task.overview)
+    try:
+        task = await api.get_task(task_id)
+        info = await format_info(task, bot)
+        await message.answer(**info.as_kwargs())
+    except aiohttp.ClientResponseError:
+        await message.answer("Задача не найдена")
+
+@router.callback_query(Task.overview)
+async def nondirect(callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext, bot: Bot) -> None:
+    try:
+        task = await api.get_task(callback_data.entry_id)
+        info = await format_info(task, bot)
+        await callback.message.edit_text(**info.as_kwargs())
+    except aiohttp.ClientResponseError:
+        await callback.message.edit_text("Задача больше не существует")
 
 @router.message(Command("task"))
-async def cmd_task(message: Message) -> None:
+async def command(message: Message, state: FSMContext, bot: Bot) -> None:
+    await state.set_state(Task.overview)
     parts = message.text.split(" ")
     if len(parts) != 2:
         await message.answer("Использование: /task <code>номер задачи</code>")
         return
-    try:
-        task = api.get_task(parts[1])
-        info = format_info(task)
-        linked_tasks = get_tasks_keyboard(1, api.get_linked_tasks(task))
-        await message.answer(text=info, reply_markup=None if len(task["linked_task_ids"]) == 0 else linked_tasks.as_markup())
-    except api.APIError as exc:
-        await message.answer(f"Увы и ах! {exc.status_code} \"{repr(exc)}\"")
-
-async def register(dp: Dispatcher):
-    dp.include_router(router)
+    await direct(message, state, bot, parts[1])
