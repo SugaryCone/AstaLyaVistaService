@@ -25,7 +25,7 @@ async def _process_surname(message: Message, state: FSMContext) -> None:
     surname = message.text
     # TODO: actally register the user
     await message.answer(f"Вы зарегистрированы: {surname} {name}.")
-    await helpme.command(message, state)
+    await helpme.command(message)
 
 @router.message(CommandStart())
 async def command(message: Message, state: FSMContext) -> None:
@@ -36,4 +36,4 @@ async def command(message: Message, state: FSMContext) -> None:
         await message.answer("Введите ваше имя")
         return
     await message.answer("Вы уже зарегистрированы.")
-    await helpme.command(message, state)
+    await helpme.command(message)

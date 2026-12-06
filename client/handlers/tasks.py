@@ -1,40 +1,43 @@
-import .api
-import .pager
-from .states import Tasks
+import api
+import aiogram
+
+from .util.pager import Pager
+from .util.states import Tasks
 
 from aiogram import Router
 from aiogram.filters import Command
-from aiogram.filters.callback_data import CallbackData
-from aiogram.types import Message, CallbackQuery
-# from aiogram.utils.keyboard import InlineKeyboardBuilder
-
-from loguru import logger
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 router = Router()
+pager = Pager(context_prefix="tasks", router=router, state=Tasks.overview)
+
+async def _update() -> tuple[str, InlineKeyboardMarkup | None]:
+    tasks = await api.get_tasks()
+    content = []
+    for task in tasks:
+        content.append(Pager.Entry(id=task["id"], content=task["description"]))
+    markup = None
+    if len(tasks) != 0:
+        builder = InlineKeyboardBuilder()
+        pager.render(builder, content)
+        markup = builder.as_markup()
+    return (f"Всего задач: {len(tasks)}", markup)
 
 @router.message(Command("tasks"))
+@router.message(Tasks.overview)
 async def command(message: Message, state: FSMContext) -> None:
     await state.set_state(Tasks.overview)
-    await message.answer()
+    text, markup = await _update()
+    await message.answer(text, reply_markup=markup)
 
-@router.callback_query(Tasks.overview, F.data.startswith(""))
-async def _callback_filter(message: Message, state: FSMContext) -> None:
-
-@router.callback_query(Tasks.overview, pager.ControlCallback.filter())
-async def _callback_pager_pagination(message: Message, state: FSMContext) -> None:
-
-@router.message(Tasks.overview)
-async def _callback_pagination_back(message: Message, state: FSMContext) -> None:
-
-async def update() -> dict:
-    settings = context.get_settings()
-    data = api.call(settings.my_set)
-    return _markup(data)
-
-
-def _markup() -> dict:
-    
-    text = "Всего X задач"
-    markup.append(mar1.generate())
-    markup.append(mar2.generate())
-    return complete_message
+@router.callback_query(Tasks.overview)
+async def _callback_contextual(callback: CallbackQuery, state: FSMContext) -> None:
+    text, markup = await _update()
+    try:
+        await callback.message.edit_text(text, reply_markup=markup)
+    except aiogram.exceptions.TelegramAPIError:
+        pass
+    finally:
+        await callback.answer()

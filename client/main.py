@@ -6,7 +6,12 @@ from os import getenv
 import sys
 
 import asyncio
-from handlers import start, helpme, util
+from handlers import (
+    util,
+    start,
+    helpme,
+    tasks
+)
 from loguru import logger
 
 from aiogram import Bot, Dispatcher
@@ -29,7 +34,7 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.shutdown.register(on_shutdown)
     dp.update.middleware(UserScopeMiddleware())
-    dp.include_routers(start.router, helpme.router)
+    dp.include_routers(start.router, helpme.router, tasks.router)
 
     logger.info("Polling started")
     await dp.start_polling(bot)
