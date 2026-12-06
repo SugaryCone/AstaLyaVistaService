@@ -11,7 +11,7 @@ class _SessionManager:
         if cls._session is None or cls._session.closed:
             cls._session = aiohttp.ClientSession(
                 getenv("CLIENT_API_URL"),
-                timeout=aiohttp.ClientTimeout(total=15)
+                timeout=aiohttp.ClientTimeout(total=10)
             )
         return cls._session
 
@@ -22,15 +22,15 @@ class _SessionManager:
 
 close_api_session = _SessionManager.close
 
-async def get_tasks() -> Any:
+async def get_tasks() -> list[dict]:
     session = _SessionManager.get_session()
-    async with session.get("/tasks") as response:
+    async with session.get("api/v1/tasks") as response:
         response.raise_for_status()
         return await response.json()
 
-async def get_task(task_id: str) -> Any:
+async def get_task(task_id: str) -> dict:
     session = _SessionManager.get_session()
-    async with session.get("/tasks/" + task_id) as response:
+    async with session.get("api/v1/tasks/" + task_id) as response:
         response.raise_for_status()
         return response.json()
 
@@ -47,7 +47,7 @@ async def get_task(task_id: str) -> Any:
 
 async def get_search_employee(employee_id: str) -> dict:
     session = _SessionManager.get_session()
-    async with session.get("/employees") as response:
+    async with session.get("api/v1/employees") as response:
         response.raise_for_status()
         for employee in await response.json():
             if employee["id"] == employee_id:
@@ -56,7 +56,7 @@ async def get_search_employee(employee_id: str) -> dict:
 
 async def get_search_project(project_id: str) -> dict:
     session = _SessionManager.get_session()
-    async with session.get("/projects") as response:
+    async with session.get("api/v1/projects") as response:
         response.raise_for_status()
         for project in response.json():
             if project["id"] == project_id:
