@@ -15,7 +15,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from loguru import logger
 
 router = Router()
-pager = Pager(context_prefix="tasks", router=router, state=Tasks.overview)
+pager = Pager(context_prefix="tasks", router=router, context_state=Tasks.overview)
 
 async def _update() -> tuple[str, InlineKeyboardMarkup | None]:
     tasks = await api.get_tasks()

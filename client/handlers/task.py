@@ -28,7 +28,7 @@ TASK_STATUS = {
 }
 
 router = Router()
-pager = Pager(context_prefix="task", router=router, state=Task.overview)
+pager = Pager(context_prefix="task", router=router, context_state=Task.overview)
 
 async def format_info(task: dict, bot: Bot) -> fmt.Text:
     try:

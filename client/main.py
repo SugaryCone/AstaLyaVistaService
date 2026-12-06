@@ -21,6 +21,16 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.base import StorageKey
+from typing import Any
+
+class CustomMemoryStorage(MemoryStorage):
+    async def get_data(self, key: StorageKey) -> dict[str, Any]:
+        data = await super().get_data(key)
+        if "state_stack" not in data:
+            data = {**data, "state_stack": []}
+            await self.set_data(key, data)
+        return data
 
 async def on_shutdown():
     await close_api_session()
@@ -33,7 +43,7 @@ async def main() -> None:
         session=AiohttpSession(proxy=proxy),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher(storage=MemoryStorage())
+    dp = Dispatcher(storage=CustomMemoryStorage())
     dp.shutdown.register(on_shutdown)
     # dp.message.outer_middleware(CommandPriorityMiddleware())
     dp.update.middleware(UserScopeMiddleware())
