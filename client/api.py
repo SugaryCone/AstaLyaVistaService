@@ -32,7 +32,7 @@ async def get_task(task_id: str) -> dict:
     session = _SessionManager.get_session()
     async with session.get("api/v1/tasks/" + task_id) as response:
         response.raise_for_status()
-        return response.json()
+        return await response.json()
 
 # async def get_linked_tasks(task_id: str) -> list:
 #     session = _SessionManager.get_session()
@@ -58,7 +58,7 @@ async def get_search_project(project_id: str) -> dict:
     session = _SessionManager.get_session()
     async with session.get("api/v1/projects") as response:
         response.raise_for_status()
-        for project in response.json():
+        for project in await response.json():
             if project["id"] == project_id:
                 return project
         raise aiohttp.web.HTTPNotFound(reason=f"Project id={project_id} not found")
