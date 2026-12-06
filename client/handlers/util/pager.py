@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from .userscope import UserScopeBase
 from . import states
 
@@ -82,7 +84,7 @@ class Pager(UserScopeBase):
         )
         router.message.register(
             self._callback_goto_page,
-            StateFilter(PPager.goto)
+            StateFilter(states.Pager.goto)
         )
 
     def render(self, builder: InlineKeyboardBuilder, content: list[Entry]) -> InlineKeyboardBuilder:
@@ -94,17 +96,15 @@ class Pager(UserScopeBase):
             InlineKeyboardButton(text=">", callback_data="pager:page_next")
         ]
 
-        # one at the top of the list
         builder.row(*row_controls)
-        # entries
         i_begin = (self.page_current - 1) * self.entries_per_page
         i_end = i_begin + self.entries_per_page
         for entry in content[i_begin:i_end]:
-            # FIXME: remove "…" when needed
-            content = entry["content"][:self.characters_per_entry] + "…"
+            content = entry["content"]
+            if len(content) > self.characters_per_entry:
+                content = content[:self.characters_per_entry] + "…"
             entry_id = entry["id"]
             builder.row(InlineKeyboardButton(text=content, callback_data=f"pager:select:{entry_id}"))
-        # and one at the bottom
         builder.row(*row_controls)
 
         return builder
