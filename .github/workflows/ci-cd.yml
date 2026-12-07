@@ -73,7 +73,7 @@ jobs:
       - name: Start API with PostgreSQL and check /health
         id: smoke
         run: |
-          docker compose --project-name astalavista-ci up --detach --no-build
+          docker compose --project-name astalavista-ci up --detach --no-build database-api
           curl --fail --silent --show-error --max-time 5 \
             --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 \
             http://127.0.0.1:8000/health > "$RUNNER_TEMP/health.json"
@@ -99,7 +99,7 @@ jobs:
         if: failure()
         run: |
           docker compose --file compose.test.yaml --project-name astalavista-ci-tests logs --no-color --tail 100
-          docker compose --project-name astalavista-ci logs --no-color --tail 100
+          docker compose --project-name astalavista-ci logs --no-color --tail 100 database migrations database-api
 
       - name: Remove test containers
         if: always()

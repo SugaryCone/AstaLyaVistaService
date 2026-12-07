@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+import os
 import shutil
+import subprocess
 
 import pytest
 
@@ -21,6 +23,78 @@ def versions(database_url):
         return [row[0] for row in connection.execute(
             "SELECT version FROM public.schema_migrations ORDER BY version",
         )]
+
+
+def check_names(directory):
+    # This mode is used before deployment and must not require DB credentials.
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("PG", "POSTGRES_"))}
+    return subprocess.run(
+        ["bash", str(SCRIPTS.parent / "migrate.sh"), "--check-names", str(directory)],
+        env=env, text=True, capture_output=True, timeout=10,
+    )
+
+
+def test_name_check_accepts_numbered_files_without_database_credentials(tmp_path):
+    for name in ("01.sql", "02_description.sql", "10_more_changes.sql"):
+        (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
+    result = check_names(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "Validated 3 migration names." in result.stdout
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param("future.sql", id="missing-version"),
+    pytest.param("04-bad.sql", id="hyphen-instead-of-underscore"),
+    pytest.param("04_description.sql.sql", id="repeated-extension"),
+])
+def test_name_check_rejects_invalid_filenames(tmp_path, name):
+    (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
+    result = check_names(tmp_path)
+    assert result.returncode != 0
+    assert "Invalid migration name:" in result.stderr
+    assert name in result.stderr
+
+
+@pytest.mark.parametrize("names", [
+    pytest.param(("01.sql", "1.sql"), id="same-version-with-different-leading-zeros"),
+    pytest.param(("02.sql", "02_other.sql"), id="same-version-with-different-descriptions"),
+])
+def test_name_check_rejects_duplicate_versions(tmp_path, names):
+    for name in names:
+        (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
+    result = check_names(tmp_path)
+    assert result.returncode != 0
+    assert "Duplicate migration version" in result.stderr
+    assert all(name in result.stderr for name in names)
+
+
+def test_invalid_filename_stops_run_before_schema_or_data_changes(empty_database_url, migrations):
+    (migrations / "04-bad.sql").write_text("SELECT 1;\n", encoding="utf-8")
+    result = run_migrations(empty_database_url, migrations, check=False)
+    assert result.returncode != 0
+    assert "Invalid migration name:" in result.stderr
+    with connect(empty_database_url) as connection:
+        assert connection.execute(
+            "SELECT to_regclass('public.schema_migrations'), to_regclass('public.tasks')",
+        ).fetchone() == (None, None)
+
+
+def test_line_endings_do_not_change_applied_checksums_or_user_data(empty_database_url, migrations):
+    for migration in migrations.glob("*.sql"):
+        migration.write_bytes(migration.read_bytes().replace(b"\r\n", b"\n"))
+    run_migrations(empty_database_url, migrations)
+    with connect(empty_database_url) as connection:
+        connection.execute("UPDATE tasks SET description = 'Keep after line-ending conversion' WHERE id = 1")
+        tasks = connection.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+        history = connection.execute("SELECT * FROM public.schema_migrations ORDER BY version").fetchall()
+
+    for migration in migrations.glob("*.sql"):
+        migration.write_bytes(migration.read_bytes().replace(b"\n", b"\r\n"))
+    run_migrations(empty_database_url, migrations)
+    with connect(empty_database_url) as connection:
+        assert connection.execute("SELECT * FROM public.schema_migrations ORDER BY version").fetchall() == history
+        assert connection.execute("SELECT * FROM tasks ORDER BY id").fetchall() == tasks
 
 
 def test_initial_migrations_and_retry_preserve_user_data(empty_database_url):
