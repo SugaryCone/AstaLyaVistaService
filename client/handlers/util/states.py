@@ -27,7 +27,8 @@ class TaskNew(StatesGroup):
 
 class Projects(StatesGroup):
     overview = State()
-    new_project = State()
+    new = State()
+    new_code = State()
     select = State()
 
 class Employees(StatesGroup):

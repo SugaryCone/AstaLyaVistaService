@@ -12,7 +12,8 @@ from handlers import (
     start,
     helpme,
     tasks,
-    task
+    task,
+    projects
 )
 from loguru import logger
 
@@ -48,7 +49,7 @@ async def main() -> None:
     dp.shutdown.register(on_shutdown)
     # dp.message.outer_middleware(CommandPriorityMiddleware())
     dp.update.middleware(UserScopeMiddleware())
-    dp.include_routers(start.router, helpme.router, tasks.router, task.router)
+    dp.include_routers(start.router, helpme.router, tasks.router, task.router, projects.router)
 
     logger.info("Polling started")
     await dp.start_polling(bot)
