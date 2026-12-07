@@ -63,7 +63,7 @@ async def format_info(task: dict, bot: Bot) -> fmt.Text:
         fmt.as_key_value("Связанных задач", len(task["linked_task_ids"]))
     )
 
-async def _update(task_id: str, bot: Bot, builder: InlineKeyboardBuilder) -> (fmt.Text, InlineKeyboardBuilder | None):
+async def _update(task_id: str, bot: Bot, builder: InlineKeyboardBuilder) -> dict[str, Any]:
     try:
         task = await api.get_task(task_id)
         info = await format_info(task, bot)

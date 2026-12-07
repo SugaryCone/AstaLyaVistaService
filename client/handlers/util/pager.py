@@ -93,6 +93,7 @@ class Pager(UserScopeBase):
         )
         router.message.register(
             self._callback_goto_page,
+            ~F.text.startswith("/"),
             StateFilter(states.Pager.goto),
             ContextFilter(context_state)
         )
