@@ -120,6 +120,14 @@ class PostgresTaskRepository:
             employee = db.query(EmployeeDB).filter_by(telegram_user_id=telegram_user_id).one_or_none()
             return self._read_employee(employee) if employee is not None else None
 
+    def get_employee(self, employee_id: str) -> EmployeeRead | None:
+        identifier = _database_id(employee_id)
+        if identifier is None:
+            return None
+        with self.transaction():
+            employee = self._session.get().get(EmployeeDB, identifier)
+            return self._read_employee(employee) if employee is not None else None
+
     def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
         identifier = _database_id(employee_id)
         if identifier is None:

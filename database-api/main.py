@@ -137,6 +137,13 @@ def create_app(
     def get_employee_by_telegram_id(telegram_user_id: Annotated[int, Path(gt=0, le=2**63 - 1)]) -> EmployeeRead:
         return service.get_employee_by_telegram_id(telegram_user_id)
 
+    @router.get(
+        "/employees/{employee_id}", tags=["Справочники"], summary="Найти сотрудника по внутреннему ID",
+        responses={404: {"model": ErrorResponse, "description": "Сотрудник не найден"}},
+    )
+    def get_employee(employee_id: str) -> EmployeeRead:
+        return service.get_employee(employee_id)
+
     @router.post(
         "/employees", tags=["Справочники"], summary="Создать сотрудника",
         status_code=status.HTTP_201_CREATED,

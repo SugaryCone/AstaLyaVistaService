@@ -51,6 +51,13 @@ class TaskService:
         with self.repository.transaction():
             return self.repository.list_employees()
 
+    def get_employee(self, employee_id: str) -> EmployeeRead:
+        with self.repository.transaction():
+            employee = self.repository.get_employee(employee_id)
+            if employee is None:
+                raise ServiceError(404, "Сотрудник не найден")
+            return employee
+
     def create_employee(self, payload: EmployeeCreate) -> EmployeeRead:
         with self.repository.transaction():
             return self.repository.create_employee(payload)
