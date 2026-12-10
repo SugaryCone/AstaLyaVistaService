@@ -36,6 +36,8 @@ class TaskRepository(Protocol):
 
     def list_employees(self) -> list[Employee]: ...
 
+    def get_employee(self, employee_id: str) -> EmployeeRead | None: ...
+
     def create_employee(self, payload: EmployeeCreate) -> EmployeeRead: ...
 
     def get_employee_by_telegram_id(self, telegram_user_id: int) -> EmployeeRead | None: ...
@@ -108,6 +110,10 @@ class MemoryTaskRepository:
             if employee.telegram_user_id == telegram_user_id:
                 return employee.model_copy()
         return None
+
+    def get_employee(self, employee_id: str) -> EmployeeRead | None:
+        employee = self._employees.get(employee_id)
+        return employee.model_copy() if employee is not None else None
 
     def _ensure_telegram_id_available(self, telegram_user_id: int) -> None:
         if self.get_employee_by_telegram_id(telegram_user_id) is not None:

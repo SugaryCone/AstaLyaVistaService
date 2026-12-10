@@ -40,6 +40,9 @@ def test_registered_employee_can_be_found_listed_and_assigned_to_task(client, ta
     before = employee_list(client)
     employee = create_employee(client)
     assert employee["id"] not in before
+    response = client.get(f"/api/v1/employees/{employee['id']}")
+    assert response.status_code == 200, response.text
+    assert response.json() == employee
     assert lookup_employee(client, employee["telegram_user_id"]) == employee
     assert employee_list(client) == {
         **before, employee["id"]: {"id": employee["id"], "name": "Ирина Соколова"},
@@ -200,6 +203,9 @@ def test_employee_names_are_trimmed_on_registration_and_update(client):
 
 def test_missing_employee_update_and_lookup_return_404_without_writes(client):
     before = employee_list(client)
+    response = client.get("/api/v1/employees/9223372036854775807")
+    assert response.status_code == 404, response.text
+    assert response.json() == {"detail": "Сотрудник не найден"}
     response = client.patch("/api/v1/employees/9223372036854775807", json={"first_name": "Ольга"})
     assert response.status_code == 404, response.text
     response = client.get("/api/v1/employees/by-telegram/9100000999")
