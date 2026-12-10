@@ -56,7 +56,7 @@ class TaskRepository(Protocol):
 
     def save_task(self, task: TaskRecord) -> TaskRecord: ...
 
-    def delete_task(self, task_id: str) -> None: ...
+    def delete_task(self, task_id: str) -> bool: ...
 
 
 class MemoryTaskRepository:
@@ -169,8 +169,13 @@ class MemoryTaskRepository:
         self._tasks[task.id] = task.model_copy(deep=True)
         return task.model_copy(deep=True)
 
-    def delete_task(self, task_id: str) -> None:
-        del self._tasks[task_id]
+    def delete_task(self, task_id: str) -> bool:
+        if self._tasks.pop(task_id, None) is None:
+            return False
+        for task in self._tasks.values():
+            if task_id in task.linked_task_ids:
+                task.linked_task_ids.remove(task_id)
+        return True
 
     def _next_number(self, project_id: str) -> str:
         self._counters[project_id] += 1

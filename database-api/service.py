@@ -138,9 +138,5 @@ class TaskService:
 
     def delete_task(self, task_id: str) -> None:
         with self.repository.transaction():
-            self._get(task_id, for_update=True)
-            self.repository.delete_task(task_id)
-            for task in self.repository.list_tasks():
-                if task_id in task.linked_task_ids:
-                    task.linked_task_ids.remove(task_id)
-                    self.repository.save_task(task)
+            if not self.repository.delete_task(task_id):
+                raise ServiceError(404, f"Задача {task_id} не найдена")

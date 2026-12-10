@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
 from psycopg.errors import UniqueViolation
-from sqlalchemy import and_, create_engine
+from sqlalchemy import and_, create_engine, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
@@ -261,11 +261,10 @@ class PostgresTaskRepository:
             db.refresh(saved_task)
             return self._map_to_task_record(saved_task, db)
 
-    def delete_task(self, task_id: str) -> None:
+    def delete_task(self, task_id: str) -> bool:
+        identifier = _database_id(task_id)
+        if identifier is None:
+            return False
+        statement = delete(TaskDB).where(TaskDB.id == identifier).returning(TaskDB.id)
         with self.transaction():
-            db = self._session.get()
-            task = db.query(TaskDB).filter(TaskDB.id == int(task_id)).first()
-            if task:
-                db.delete(task)
-                db.flush()
-                db.expire_all()
+            return self._session.get().execute(statement).scalar_one_or_none() is not None
