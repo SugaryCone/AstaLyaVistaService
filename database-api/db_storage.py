@@ -1,7 +1,8 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from psycopg.errors import UniqueViolation
-from sqlalchemy import create_engine
+from sqlalchemy import and_, create_engine, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
@@ -172,10 +173,29 @@ class PostgresTaskRepository:
             spent_minutes=task_db.spent_minutes
         )
 
-    def list_tasks(self) -> list[TaskRecord]:
+    def list_tasks(
+        self, *, assignee_id: str | None = None, project_id: str | None = None,
+        status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
+        today: date | None = None,
+    ) -> list[TaskRecord]:
         with self.transaction():
             db = self._session.get()
-            tasks = db.query(TaskDB).order_by(TaskDB.id).all()
+            query = db.query(TaskDB)
+            for value, column in ((project_id, TaskDB.project_id), (assignee_id, TaskDB.employee_id)):
+                if value is not None:
+                    identifier = _database_id(value)
+                    if identifier is None:
+                        return []
+                    query = query.filter(column == identifier)
+            if status is not None:
+                query = query.filter(TaskDB.state_id == TASK_STATUSES[status])
+            is_open = TaskDB.state_id != TASK_STATUSES[TaskStatus.CLOSED]
+            if open_only:
+                query = query.filter(is_open)
+            if overdue is not None:
+                is_overdue = and_(is_open, TaskDB.deadline_at.is_not(None), TaskDB.deadline_at < (today or date.today()))
+                query = query.filter(is_overdue if overdue else ~is_overdue)
+            tasks = query.order_by(TaskDB.id).all()
             return [self._map_to_task_record(t, db) for t in tasks]
 
     def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None:
@@ -249,11 +269,10 @@ class PostgresTaskRepository:
             db.refresh(saved_task)
             return self._map_to_task_record(saved_task, db)
 
-    def delete_task(self, task_id: str) -> None:
+    def delete_task(self, task_id: str) -> bool:
+        identifier = _database_id(task_id)
+        if identifier is None:
+            return False
+        statement = delete(TaskDB).where(TaskDB.id == identifier).returning(TaskDB.id)
         with self.transaction():
-            db = self._session.get()
-            task = db.query(TaskDB).filter(TaskDB.id == int(task_id)).first()
-            if task:
-                db.delete(task)
-                db.flush()
-                db.expire_all()
+            return self._session.get().execute(statement).scalar_one_or_none() is not None

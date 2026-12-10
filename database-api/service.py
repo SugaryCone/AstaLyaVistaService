@@ -114,21 +114,11 @@ class TaskService:
     ) -> list[TaskRead]:
         with self.repository.transaction():
             today = self.today()
-            result = []
-            for task in self.repository.list_tasks():
-                if assignee_id is not None and task.assignee_id != assignee_id:
-                    continue
-                if project_id is not None and task.project_id != project_id:
-                    continue
-                if status is not None and task.status != status:
-                    continue
-                item = self._read(task, today)
-                if open_only and not item.is_open:
-                    continue
-                if overdue is not None and item.is_overdue != overdue:
-                    continue
-                result.append(item)
-            return result
+            tasks = self.repository.list_tasks(
+                today=today, assignee_id=assignee_id, project_id=project_id,
+                status=status, overdue=overdue, open_only=open_only,
+            )
+            return [self._read(task, today) for task in tasks]
 
     def get_task(self, task_id: str) -> TaskRead:
         with self.repository.transaction():
@@ -155,9 +145,5 @@ class TaskService:
 
     def delete_task(self, task_id: str) -> None:
         with self.repository.transaction():
-            self._get(task_id, for_update=True)
-            self.repository.delete_task(task_id)
-            for task in self.repository.list_tasks():
-                if task_id in task.linked_task_ids:
-                    task.linked_task_ids.remove(task_id)
-                    self.repository.save_task(task)
+            if not self.repository.delete_task(task_id):
+                raise ServiceError(404, f"Задача {task_id} не найдена")

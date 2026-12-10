@@ -2,12 +2,14 @@
 
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import date
 from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
 from models import (
-    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate, TaskCreate, TaskRecord,
+    Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
+    TaskCreate, TaskRecord, TaskStatus,
 )
 
 
@@ -44,7 +46,11 @@ class TaskRepository(Protocol):
 
     def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None: ...
 
-    def list_tasks(self) -> list[TaskRecord]: ...
+    def list_tasks(
+        self, *, assignee_id: str | None = None, project_id: str | None = None,
+        status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
+        today: date | None = None,
+    ) -> list[TaskRecord]: ...
 
     def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None: ...
 
@@ -52,7 +58,7 @@ class TaskRepository(Protocol):
 
     def save_task(self, task: TaskRecord) -> TaskRecord: ...
 
-    def delete_task(self, task_id: str) -> None: ...
+    def delete_task(self, task_id: str) -> bool: ...
 
 
 class MemoryTaskRepository:
@@ -135,8 +141,22 @@ class MemoryTaskRepository:
         self._employees[employee_id] = employee
         return employee.model_copy()
 
-    def list_tasks(self) -> list[TaskRecord]:
-        return [task.model_copy(deep=True) for task in self._tasks.values()]
+    def list_tasks(
+        self, *, assignee_id: str | None = None, project_id: str | None = None,
+        status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
+        today: date | None = None,
+    ) -> list[TaskRecord]:
+        today = today or date.today()
+        return [
+            task.model_copy(deep=True) for task in self._tasks.values()
+            if (assignee_id is None or task.assignee_id == assignee_id)
+            and (project_id is None or task.project_id == project_id)
+            and (status is None or task.status == status)
+            and (not open_only or task.status != TaskStatus.CLOSED)
+            and (overdue is None or overdue == (
+                task.status != TaskStatus.CLOSED and task.due_date is not None and task.due_date < today
+            ))
+        ]
 
     def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None:
         task = self._tasks.get(task_id)
@@ -155,8 +175,13 @@ class MemoryTaskRepository:
         self._tasks[task.id] = task.model_copy(deep=True)
         return task.model_copy(deep=True)
 
-    def delete_task(self, task_id: str) -> None:
-        del self._tasks[task_id]
+    def delete_task(self, task_id: str) -> bool:
+        if self._tasks.pop(task_id, None) is None:
+            return False
+        for task in self._tasks.values():
+            if task_id in task.linked_task_ids:
+                task.linked_task_ids.remove(task_id)
+        return True
 
     def _next_number(self, project_id: str) -> str:
         self._counters[project_id] += 1
