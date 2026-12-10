@@ -102,50 +102,50 @@ def create_app(
     async def project_conflict_handler(request: Request, exc: ProjectCodeInUse) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": "Код проекта уже занят"})
 
-    @app.get("/health", tags=["Служебное"], summary="Проверка работоспособности")
+    @app.get("/health", tags=["health"], summary="Проверка работоспособности")
     def health() -> HealthResponse:
         with repository.transaction():
             repository.check_health()
         return HealthResponse(storage=repository.storage_kind)
 
-    @router.get("/projects", tags=["Справочники"], summary="Список проектов")
+    @router.get("/projects", tags=["projects"], summary="Список проектов")
     def list_projects() -> list[Project]:
         return service.list_projects()
 
     @router.post(
-        "/projects", tags=["Справочники"], summary="Создать проект", status_code=status.HTTP_201_CREATED,
+        "/projects", tags=["projects"], summary="Создать проект", status_code=status.HTTP_201_CREATED,
         responses={409: {"model": ErrorResponse, "description": "Код проекта уже занят"}},
     )
     def create_project(payload: ProjectCreate) -> Project:
         return service.create_project(payload)
 
     @router.patch(
-        "/projects/{project_id}", tags=["Справочники"], summary="Изменить название проекта",
+        "/projects/{project_id}", tags=["projects"], summary="Изменить название проекта",
         responses={404: {"model": ErrorResponse, "description": "Проект не найден"}},
     )
     def update_project(project_id: str, payload: ProjectUpdate) -> Project:
         return service.update_project(project_id, payload)
 
-    @router.get("/employees", tags=["Справочники"], summary="Список сотрудников")
+    @router.get("/employees", tags=["employees"], summary="Список сотрудников")
     def list_employees() -> list[Employee]:
         return service.list_employees()
 
     @router.get(
-        "/employees/by-telegram/{telegram_user_id}", tags=["Справочники"], summary="Найти сотрудника по Telegram ID",
+        "/employees/by-telegram/{telegram_user_id}", tags=["employees"], summary="Найти сотрудника по Telegram ID",
         responses={404: {"model": ErrorResponse, "description": "Сотрудник не найден"}},
     )
     def get_employee_by_telegram_id(telegram_user_id: Annotated[int, Path(gt=0, le=2**63 - 1)]) -> EmployeeRead:
         return service.get_employee_by_telegram_id(telegram_user_id)
 
     @router.get(
-        "/employees/{employee_id}", tags=["Справочники"], summary="Найти сотрудника по внутреннему ID",
+        "/employees/{employee_id}", tags=["employees"], summary="Найти сотрудника по внутреннему ID",
         responses={404: {"model": ErrorResponse, "description": "Сотрудник не найден"}},
     )
     def get_employee(employee_id: str) -> EmployeeRead:
         return service.get_employee(employee_id)
 
     @router.post(
-        "/employees", tags=["Справочники"], summary="Создать сотрудника",
+        "/employees", tags=["employees"], summary="Создать сотрудника",
         status_code=status.HTTP_201_CREATED,
         responses={409: {"model": ErrorResponse, "description": "Telegram ID уже занят"}},
     )
@@ -153,7 +153,7 @@ def create_app(
         return service.create_employee(payload)
 
     @router.patch(
-        "/employees/{employee_id}", tags=["Справочники"], summary="Изменить имя, фамилию или Telegram ID сотрудника",
+        "/employees/{employee_id}", tags=["employees"], summary="Изменить имя, фамилию или Telegram ID сотрудника",
         responses={
             404: {"model": ErrorResponse, "description": "Сотрудник не найден"},
             409: {"model": ErrorResponse, "description": "Telegram ID уже занят"},
@@ -162,7 +162,7 @@ def create_app(
     def update_employee(employee_id: str, payload: EmployeeUpdate) -> EmployeeRead:
         return service.update_employee(employee_id, payload)
 
-    @router.get("/tasks", tags=["Задачи"], summary="Задачи с фильтрами")
+    @router.get("/tasks", tags=["tasks"], summary="Задачи с фильтрами")
     def list_tasks(
         assignee_id: str | None = None,
         project_id: str | None = None,
@@ -179,26 +179,26 @@ def create_app(
         )
 
     @router.post(
-        "/tasks", tags=["Задачи"], status_code=status.HTTP_201_CREATED, summary="Создать задачу"
+        "/tasks", tags=["tasks"], status_code=status.HTTP_201_CREATED, summary="Создать задачу"
     )
     def create_task(payload: TaskCreate) -> TaskRead:
         return service.create_task(payload)
 
-    @router.get("/tasks/{task_id}", tags=["Задачи"], summary="Получить задачу")
+    @router.get("/tasks/{task_id}", tags=["tasks"], summary="Получить задачу")
     def get_task(task_id: str) -> TaskRead:
         return service.get_task(task_id)
 
-    @router.patch("/tasks/{task_id}", tags=["Задачи"], summary="Изменить переданные поля задачи")
+    @router.patch("/tasks/{task_id}", tags=["tasks"], summary="Изменить переданные поля задачи")
     def update_task(task_id: str, payload: TaskUpdate) -> TaskRead:
         return service.update_task(task_id, payload)
 
-    @router.patch("/tasks/{task_id}/status", tags=["Задачи"], summary="Изменить статус задачи")
+    @router.patch("/tasks/{task_id}/status", tags=["tasks"], summary="Изменить статус задачи")
     def change_status(task_id: str, payload: StatusUpdate) -> TaskRead:
         return service.change_status(task_id, payload.status)
 
     @router.delete(
         "/tasks/{task_id}",
-        tags=["Задачи"],
+        tags=["tasks"],
         status_code=status.HTTP_204_NO_CONTENT,
         summary="Удалить задачу и ссылки на неё",
     )
