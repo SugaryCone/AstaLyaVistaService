@@ -1,39 +1,40 @@
+import api
+import aiohttp
 from .util.states import Start
 from . import helpme
 
-from aiogram import Router
-from aiogram.filters import CommandStart
+from aiogram import Router, F
+from aiogram.filters import CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
 router = Router()
 
-async def _is_registered() -> bool:
-    # FIXME:
-    return True
 
-@router.message(Start.name)
+@router.message(Start.name, ~F.text.startswith("/"))
 async def _process_name(message: Message, state: FSMContext) -> None:
     await state.update_data(register_name=message.text)
     await state.set_state(Start.surname)
     await message.answer("Введите вашу фамилию")
 
-@router.message(Start.surname)
+
+@router.message(Start.surname, ~F.text.startswith("/"))
 async def _process_surname(message: Message, state: FSMContext) -> None:
-    name = (await state.get_data())["register_name"]
-    await state.set_state(Help.overview)
-    surname = message.text
-    # TODO: actally register the user
-    await message.answer(f"Вы зарегистрированы: {surname} {name}.")
-    await helpme.command(message)
+    first_name = (await state.get_data())["register_name"]
+    last_name = message.text
+    id = await api.new_employee(message.from_user.id, first_name, last_name)
+    await message.answer(f"Вы сотрудник №{id}: {last_name} {first_name}.")
+    await helpme.command(message, state)
+
 
 @router.message(CommandStart())
+@router.message(Start.welcome)
+@router.message(StateFilter(Start.name, Start.surname), F.text.startswith("/"))
 async def command(message: Message, state: FSMContext) -> None:
-    is_registered = await _is_registered()
+    is_registered = await api.get_employee_telegram_registered(message.from_user.id)
     if not is_registered:
-        await message.answer("Вы должны быть зарегистрированы для использования этого сервиса.")
         await state.set_state(Start.name)
-        await message.answer("Введите ваше имя")
+        await message.answer("Вы должны быть зарегистрированы для использования этого сервиса. Введите ваше имя")
         return
     await message.answer("Вы уже зарегистрированы.")
-    await helpme.command(message)
+    await helpme.command(message, state)

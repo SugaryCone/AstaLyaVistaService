@@ -1,6 +1,8 @@
 from handlers.util.userscope import UserScopeMiddleware
 # from handlers.util.cmdpriority import CommandPriorityMiddleware
+from handlers.util.states import Start
 from api import close_api_session
+from typing import Optional
 
 from dotenv import load_dotenv
 from os import getenv
@@ -28,11 +30,17 @@ from typing import Any
 class CustomMemoryStorage(MemoryStorage):
     async def get_data(self, key: StorageKey) -> dict[str, Any]:
         data = await super().get_data(key)
-        if "state_stack" not in data: 
-            # that means new user is talking to us, so we add all the fields
+        if "state_stack" not in data:
+            await self.set_state(Start.welcome)
             data = {**data, "state_stack": [], "entry_stack": []}
             await self.set_data(key, data)
         return data
+    
+    async def get_state(self, key: StorageKey) -> Optional[str]:
+        state = await super().get_state(key)
+        if state is None:
+            return Start.welcome
+        return state
 
 async def on_shutdown():
     await close_api_session()

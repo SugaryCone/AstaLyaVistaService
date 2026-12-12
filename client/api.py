@@ -40,6 +40,28 @@ async def get_projects() -> list[dict]:
         response.raise_for_status()
         return await response.json()
 
+async def get_employee_telegram_registered(telegram_id: int) -> bool:
+    session = _SessionManager.get_session()
+    async with session.get("api/v1/employees/by-telegram/" + str(telegram_id)) as response:
+        return (response.status == 200)
+
+async def get_employee_telegram(telegram_id: int) -> dict:
+    session = _SessionManager.get_session()
+    async with session.get("api/v1/employees/by-telegram/" + str(telegram_id)) as response:
+        response.raise_for_status()
+        return await response.json()
+
+async def new_employee(telegram_id: int, first_name: str, last_name: str) -> str:
+    """Returns the ID of the new employee"""
+    session = _SessionManager.get_session()
+    async with session.post("api/v1/employees", json={
+        "first_name": first_name,
+        "last_name": last_name,
+        "telegram_user_id": telegram_id
+    }) as response:
+        response.raise_for_status()
+        return (await response.json())["id"]
+
 async def new_project(code: str, name: str) -> str:
     """Returns the ID of the created project"""
     session = _SessionManager.get_session()

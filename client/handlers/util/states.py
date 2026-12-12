@@ -1,6 +1,7 @@
 from aiogram.fsm.state import State, StatesGroup
 
 class Start(StatesGroup):
+    welcome = State()
     name = State()
     surname = State()
 
