@@ -32,6 +32,11 @@ class Project(BaseModel):
     name: str
 
 
+class Stage(BaseModel):
+    id: str
+    name: str
+
+
 class Employee(BaseModel):
     id: str
     name: str
@@ -60,6 +65,7 @@ class EmployeeRead(EmployeeCreate):
 class TaskCreate(InputModel):
     type: TaskType = Field(description="task — задача; bug — ошибка; requirement — требование")
     project_id: str = Field(min_length=1, examples=["1"])
+    stage_id: str | None = Field(default=None, min_length=1, examples=["4"])
     assignee_id: str | None = Field(default=None, min_length=1, examples=["1"])
     description: str = Field(min_length=1, examples=["Подготовить описание API"])
     status: TaskStatus = TaskStatus.REGISTERED
@@ -76,9 +82,8 @@ class TaskCreate(InputModel):
 
 
 def _patch_schema(schema: dict[str, Any]) -> None:
-    # Omitted fields use None internally, but only these two accept explicit null.
     for name, field_schema in schema.get("properties", {}).items():
-        if name not in {"assignee_id", "due_date"}:
+        if name not in {"assignee_id", "due_date", "stage_id"}:
             field_schema.pop("default", None)
 
 
@@ -118,6 +123,7 @@ class TaskUpdate(InputModel):
 
     type: TaskType | SkipJsonSchema[None] = None
     project_id: str | SkipJsonSchema[None] = Field(default=None, min_length=1)
+    stage_id: str | None = Field(default=None, min_length=1, description="Set to null to clear the stage")
     assignee_id: str | None = Field(default=None, min_length=1)
     description: str | SkipJsonSchema[None] = Field(default=None, min_length=1)
     status: TaskStatus | SkipJsonSchema[None] = None
@@ -129,7 +135,7 @@ class TaskUpdate(InputModel):
     @classmethod
     def reject_null_for_required_fields(cls, value: Any) -> Any:
         if isinstance(value, dict):
-            nullable = {"assignee_id", "due_date"}
+            nullable = {"assignee_id", "due_date", "stage_id"}
             for name, item in value.items():
                 if name in cls.model_fields and name not in nullable and item is None:
                     raise ValueError(f"Поле {name} не может быть null")
@@ -155,6 +161,12 @@ class TaskRecord(TaskCreate):
 class TaskRead(TaskRecord):
     is_open: bool
     is_overdue: bool
+
+
+class TaskStageGroup(BaseModel):
+    stage_id: str | None
+    stage_name: str
+    tasks: list[TaskRead]
 
 
 class ErrorResponse(BaseModel):

@@ -34,7 +34,7 @@ def test_create_minimal_task_and_read_defaults(client, tasks):
     assert sequence(task) > 0
     assert task == {
         **payload, "id": task["id"], "number": task["number"],
-        "assignee_id": None, "status": "registered", "linked_task_ids": [],
+        "assignee_id": None, "stage_id": None, "status": "registered", "linked_task_ids": [],
         "due_date": None, "spent_minutes": 0, "is_open": True, "is_overdue": False,
     }
     assert read_task(client, task["id"]) == task

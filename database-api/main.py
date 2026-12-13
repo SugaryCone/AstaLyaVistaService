@@ -22,9 +22,11 @@ from models import (
     Project,
     ProjectCreate,
     ProjectUpdate,
+    Stage,
     StatusUpdate,
     TaskCreate,
     TaskRead,
+    TaskStageGroup,
     TaskStatus,
     TaskUpdate,
 )
@@ -162,10 +164,15 @@ def create_app(
     def update_employee(employee_id: str, payload: EmployeeUpdate) -> EmployeeRead:
         return service.update_employee(employee_id, payload)
 
+    @router.get("/stages", tags=["stages"], summary="List task stages")
+    def list_stages() -> list[Stage]:
+        return service.list_stages()
+
     @router.get("/tasks", tags=["tasks"], summary="Задачи с фильтрами")
     def list_tasks(
         assignee_id: str | None = None,
         project_id: str | None = None,
+        stage_id: str | None = None,
         status: TaskStatus | None = None,
         overdue: Annotated[bool | None, Query(description="Просрочена ли открытая задача")] = None,
         open_only: Annotated[bool, Query(description="Показывать только незакрытые задачи")] = False,
@@ -173,6 +180,26 @@ def create_app(
         return service.list_tasks(
             assignee_id=assignee_id,
             project_id=project_id,
+            stage_id=stage_id,
+            status=status,
+            overdue=overdue,
+            open_only=open_only,
+        )
+
+    @router.get("/tasks/grouped-by-stage", tags=["tasks"], summary="Group tasks by stage")
+    def group_tasks_by_stage(
+        assignee_id: str | None = None,
+        project_id: str | None = None,
+        stage_id: str | None = None,
+        status: TaskStatus | None = None,
+        overdue: bool | None = None,
+        open_only: bool = False,
+    ) -> list[TaskStageGroup]:
+        """Return nonempty groups by stage ID, with tasks without a stage listed last."""
+        return service.group_tasks_by_stage(
+            assignee_id=assignee_id,
+            project_id=project_id,
+            stage_id=stage_id,
             status=status,
             overdue=overdue,
             open_only=open_only,
