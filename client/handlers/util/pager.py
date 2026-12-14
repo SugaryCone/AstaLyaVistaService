@@ -17,8 +17,6 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import CallbackQuery, Message, Update
 from dataclasses import dataclass
 
-from loguru import logger
-
 class Pager(UserScopeBase):
     page_current: int
     entries_per_page: int
@@ -60,7 +58,6 @@ class Pager(UserScopeBase):
         await callback.message.edit_text(text="Введите номер страницы")
 
     async def _callback_goto_page(self, message: Message, state: FSMContext, bot: Bot, dispatcher: Dispatcher, event_update: Update) -> None:
-        logger.info(f"_callback_goto_page from {self._instance_key}")
         try:
             page = int(message.text)
         except Exception:

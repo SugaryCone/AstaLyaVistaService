@@ -3,10 +3,18 @@ import asyncio
 from os import getenv
 from typing import Any, Optional
 
+from loguru import logger
+def _custom_loguru_format(record):
+    level_with_colon = f"{record['level'].name}:"
+    return f"<level>{level_with_colon:<9}</level> {{message}}\n"
+
+logger.configure(handlers=[
+        {"sink": sys.stderr, "format": _custom_loguru_format, "level": "INFO"},
+    ])
+
 # Import api first to load .env, fetch OpenAPI spec, and bind dynamic schemas
 import api
 
-from loguru import logger
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -69,7 +77,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    logger.configure(handlers=[
-        {"sink": sys.stderr, "format": "{level:8s} | {message}", "level": "INFO"}
-    ])
     asyncio.run(main())
