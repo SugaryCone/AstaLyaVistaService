@@ -85,13 +85,10 @@ async def _build_task_view(state: FSMContext, bot: Bot) -> dict[str, Any]:
         info = await format_info(task, bot)
 
         if task.linked_task_ids:
-            linked_tasks = await asyncio.gather(
-                *(api.get_task(lt_id) for lt_id in task.linked_task_ids)
-            )
-            linked_content = [
-                Pager.Entry(id=lt.id, content=f"[{lt.id}] {lt.description}")
-                for lt in linked_tasks
-            ]
+            linked_content = []
+            for lt_id in task.linked_task_ids:
+                lt = await api.get_task(lt_id)
+                linked_content.append(Pager.Entry(id=lt.id, content=f"[{lt.id}] {lt.description}"))
             pager.render(builder, linked_content)
 
         kwargs = info.as_kwargs()
