@@ -2,7 +2,7 @@ import asyncio
 from typing import Any
 import aiogram
 from aiogram import html, Bot, Router, F, Dispatcher
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.types import CallbackQuery, Message, Update
 from aiogram.fsm.context import FSMContext
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -79,6 +79,8 @@ async def _build_task_view(state: FSMContext, bot: Bot) -> dict[str, Any]:
     builder = InlineKeyboardBuilder()
     if state_stack:
         builder.button(text="Назад", callback_data="task:back")
+    builder.button(text="Изменить статус", callback_data="task:edit:status")
+    builder.adjust(2)
 
     try:
         task = await api.get_task(task_id)
@@ -147,6 +149,50 @@ async def _callback_entry(
     await state.set_state(Task.overview)
     await _as_callback(callback, state, bot)
 
+@router.callback_query(Task.overview, F.data == "task:edit:status")
+async def _callback_edit_status(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    if not data.get("entry_stack"):
+        await callback.answer("Этот контекст больше недоступен", show_alert=True)
+        return
+
+    await state.set_state(Task.edit_status)
+    builder = InlineKeyboardBuilder()
+    for t_status, label in TASK_STATUS_STR.items():
+        builder.button(text=label, callback_data=f"task:set_status:{t_status.value}")
+    builder.button(text="Назад", callback_data="task:status_back")
+    builder.adjust(1)
+
+    await callback.message.edit_text("Выберите новый статус задачи:", reply_markup=builder.as_markup())
+    await callback.answer()
+
+@router.callback_query(Task.edit_status, F.data == "task:status_back")
+async def _callback_status_back(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await state.set_state(Task.overview)
+    await _as_callback(callback, state, bot)
+
+@router.callback_query(Task.edit_status, F.data.startswith("task:set_status:"))
+async def _callback_set_status(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+    entry_stack: list[str] = data.get("entry_stack", [])
+    if not entry_stack:
+        await state.set_state(Task.overview)
+        await callback.message.edit_text("Этот контекст больше недоступен")
+        await callback.answer()
+        return
+
+    task_id = entry_stack[-1]
+    new_status = TaskStatus(callback.data.split(":", 2)[2])
+
+    try:
+        await api.change_task_status(task_id, new_status)
+    except DBAPIException as e:
+        await callback.answer(f"Ошибка при смене статуса: {e.message}", show_alert=True)
+        return
+
+    await state.set_state(Task.overview)
+    await _as_callback(callback, state, bot)
+
 @router.callback_query(Task.overview)
 async def _as_callback(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     kwargs = await _build_task_view(state, bot)
@@ -157,7 +203,7 @@ async def _as_callback(callback: CallbackQuery, state: FSMContext, bot: Bot) -> 
     finally:
         await callback.answer()
 
-@router.message(Task.overview, F.text, ~F.text.startswith("/"))
+@router.message(StateFilter(Task.overview, Task.edit_status), F.text, ~F.text.startswith("/"))
 async def _as_restore(message: Message, state: FSMContext, bot: Bot) -> None:
     kwargs = await _build_task_view(state, bot)
     await message.answer(**kwargs)

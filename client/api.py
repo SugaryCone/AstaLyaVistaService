@@ -186,6 +186,13 @@ async def new_task(task: TaskCreate) -> TaskRead:
     return await _DBAPIManager.api._.tasks.create_task(data=task)
 
 @handle_api_errors
+async def change_task_status(task_id: str, status: TaskStatus) -> TaskRead:
+    return await _DBAPIManager.api._.tasks.change_status(
+        parameters={"task_id": task_id},
+        data=StatusUpdate(status=status),
+    )
+
+@handle_api_errors
 async def get_search_employee(employee_id: str) -> EmployeeRead:
     return await _DBAPIManager.api._.employees.get_employee(
         parameters={"employee_id": employee_id}

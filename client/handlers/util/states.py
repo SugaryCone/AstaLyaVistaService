@@ -17,6 +17,7 @@ class Tasks(StatesGroup):
 
 class Task(StatesGroup):
     overview = State()
+    edit_status = State()
 
 class NewTask(StatesGroup):
     overview = State()
