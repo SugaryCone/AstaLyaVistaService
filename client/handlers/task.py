@@ -10,6 +10,7 @@ import aiogram.utils.formatting as fmt
 
 import api
 from api import DBAPIException, TaskRead, TaskType, TaskStatus
+from .employee import format_employee_link
 from .util.pager import Pager
 from .util.states import Task
 
@@ -36,19 +37,19 @@ async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
         project_name: Any = project.name
     except DBAPIException as e:
         if e.status_code == 404:
-            project_name = html.italic("Без названия")
+            project_name = fmt.Italic("Без названия")
         else:
             raise
 
     if task.assignee_id is None:
-        employee_name: Any = html.italic("Не установлен")
+        employee_name: Any = fmt.Italic("Не установлен")
     else:
         try:
             employee = await api.get_search_employee(task.assignee_id)
-            employee_name = f"{employee.first_name} {employee.last_name}"
+            employee_name = await format_employee_link(employee, bot)
         except DBAPIException as e:
             if e.status_code == 404:
-                employee_name = html.italic("Не установлен")
+                employee_name = fmt.Italic("Не установлен")
             else:
                 raise
 
