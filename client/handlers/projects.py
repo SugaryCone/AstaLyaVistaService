@@ -1,28 +1,30 @@
-import aiohttp
+from typing import Any
 import aiogram
-import api
-
-from .util.pager import Pager
-from .util.states import Projects
-import asyncio
-
-from aiogram import Router, F, Bot, Dispatcher
+from aiogram import Router, F
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardButton
-from typing import Any
+from pydantic import ValidationError
 
-from loguru import logger
+import api
+from .util.pager import Pager
+from .util.states import Projects
 
 router = Router()
 pager = Pager(context_prefix="projects", router=router, context_state=Projects.overview)
 
+def _cancel_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Отмена", callback_data="projects:cancel")
+    ]])
+
 async def _overview() -> dict[str, Any]:
     projects = await api.get_projects()
-    content = []
-    for project in projects:
-        content.append(Pager.Entry(id=project.id, content=f"[{project.id}] [{project.code}] {project.name}"))
+    content = [
+        Pager.Entry(id=project.id, content=f"[{project.id}] [{project.code}] {project.name}")
+        for project in projects
+    ]
     builder = InlineKeyboardBuilder()
     builder.button(text="Создать проект", callback_data="projects:new")
     if len(projects) != 0:
@@ -32,9 +34,10 @@ async def _overview() -> dict[str, Any]:
 @router.callback_query(Projects.overview, F.data == "projects:new")
 async def _callback_projects_new(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(Projects.new)
-    await callback.message.edit_text(text="Введите название нового проекта", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Отмена", callback_data="projects:cancel")
-    ]]))
+    await callback.message.edit_text(
+        text="Введите название нового проекта",
+        reply_markup=_cancel_markup(),
+    )
     await callback.answer()
 
 @router.callback_query(StateFilter(Projects.new, Projects.new_code), F.data == "projects:cancel")
@@ -52,51 +55,49 @@ async def _callback_contextual(callback: CallbackQuery) -> None:
     finally:
         await callback.answer()
 
-@router.message(Projects.new, ~F.text.startswith("/"))
+@router.message(Projects.new, F.text, ~F.text.startswith("/"))
 async def _message_projects_new(message: Message, state: FSMContext) -> None:
     await state.set_state(Projects.new_code)
     await state.update_data(new_project_name=message.text)
     await message.answer(
         text=f"Проект будет называться \"{message.text}\". Теперь введите уникальный код проекта",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Отмена", callback_data="projects:cancel")
-        ]])
+        reply_markup=_cancel_markup(),
     )
 
-@router.message(Projects.new_code, ~F.text.startswith("/"))
+@router.message(Projects.new_code, F.text, ~F.text.startswith("/"))
 async def _message_projects_new_code(message: Message, state: FSMContext) -> None:
-    name = (await state.get_data())["new_project_name"]
-    code = message.text
+    data = await state.get_data()
     try:
-        id = (await api.new_project(api.ProjectCreate(code=code, name=name))).id
-        await message.answer(text=f"Проект №{id} успешно создан")
+        payload = api.ProjectCreate(code=message.text, name=data["new_project_name"])
+    except ValidationError:
+        await message.answer(
+            text="Некорректные данные (код до 32 символов, название до 255). Введите код проекта заново",
+            reply_markup=_cancel_markup(),
+        )
+        return
+
+    try:
+        created = await api.new_project(payload)
+        await message.answer(text=f"Проект №{created.id} успешно создан")
         await command(message, state)
     except api.DBAPIException as e:
         if e.status_code == 409:
-            await message.answer("Такой код уже существует. Введите уникальный код проекта")
+            await message.answer(
+                text="Такой код уже существует. Введите уникальный код проекта",
+                reply_markup=_cancel_markup(),
+            )
+        elif e.status_code == 422:
+            await state.set_state(Projects.overview)
+            await message.answer("Ошибка валидации данных на сервере")
+            await command(message, state)
         else:
-            state.set_state(Projects.overview)
+            await state.set_state(Projects.overview)
             await message.answer("Неизвестная ошибка при создании проекта")
             await command(message, state)
 
 @router.message(Command("projects"))
-@router.message(Projects.overview, ~F.text.startswith("/"))
+@router.message(Projects.overview, F.text, ~F.text.startswith("/"))
 async def command(message: Message, state: FSMContext) -> None:
     await state.set_state(Projects.overview)
     kwargs = await _overview()
     await message.answer(**kwargs)
-
-# @router.callback_query(Projects.select, Pager.ControlCallback.filter(
-#     (F.context_prefix == "tasks") & (F.action == Pager.Action.select)))
-# async def _callback_entry(
-#     callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext,
-#     dispatcher: Dispatcher, bot: Bot, event_update: Update
-# ) -> None:
-#     data = await state.get_data()
-#     entry_stack = data["entry_stack"]
-#     entry_stack = [callback_data.entry_id]
-#     state_stack = data["state_stack"]
-#     state_stack.append(Tasks.overview)
-#     await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
-#     await state.set_state(Task.overview)
-#     asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))

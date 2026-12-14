@@ -1,24 +1,17 @@
-from .util.pager import Pager
-from .util.states import Task
-
-import api
-from api import (
-    DBAPIException,
-    TaskRead,
-    TaskType,
-    TaskStatus,
-)
 import asyncio
-
+from typing import Any
+import aiogram
 from aiogram import html, Bot, Router, F, Dispatcher
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message, Update
 from aiogram.fsm.context import FSMContext
-from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 import aiogram.utils.formatting as fmt
-from typing import Any
 
-from loguru import logger
+import api
+from api import DBAPIException, TaskRead, TaskType, TaskStatus
+from .util.pager import Pager
+from .util.states import Task
 
 TASK_TYPE_STR = {
     TaskType.task: "Задача",
@@ -40,23 +33,27 @@ pager = Pager(context_prefix="task", router=router, context_state=Task.overview)
 async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
     try:
         project = await api.get_search_project(task.project_id)
-        project_name = project.name
-    except DBAPIException:
-        # FIXME: check if it's not connection error
-        project_name = html.italic("Без названия")
-    
-    try:
-        employee = await api.get_search_employee(task.assignee_id)
-        employee_name = f"{employee.first_name} {employee.last_name}"
-        # telegram_username = (await bot.get_chat(employee["telegram_id"])).username
-        # employee_name = html.link(name, f"https://t.me/{telegram_username}") if telegram_username is not None else name + html.italic("(без username)")
+        project_name: Any = project.name
+    except DBAPIException as e:
+        if e.status_code == 404:
+            project_name = html.italic("Без названия")
+        else:
+            raise
 
-    except DBAPIException:
-        # FIXME: check if it's not connection error
-        employee_name = html.italic("Не установлен")
+    if task.assignee_id is None:
+        employee_name: Any = html.italic("Не установлен")
+    else:
+        try:
+            employee = await api.get_search_employee(task.assignee_id)
+            employee_name = f"{employee.first_name} {employee.last_name}"
+        except DBAPIException as e:
+            if e.status_code == 404:
+                employee_name = html.italic("Не установлен")
+            else:
+                raise
 
     return fmt.as_list(
-        fmt.as_key_value("Задача", task.id),
+        fmt.as_key_value("Задача", f"{task.number} (ID: {task.id})"),
         fmt.as_key_value("Статус", TASK_STATUS_STR[task.status]),
         fmt.as_key_value("Тип", TASK_TYPE_STR[task.type]),
         fmt.as_key_value("Проект", project_name),
@@ -65,96 +62,116 @@ async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
         fmt.as_key_value("Открыта", "да" if task.is_open else "нет"),
         fmt.as_key_value("Просрочена", "да" if task.is_overdue else "нет"),
         fmt.as_key_value("Времени затрачено (мин)", task.spent_minutes),
-        fmt.as_key_value("Выполнить до", task.due_date),
-        fmt.as_key_value("Связанных задач", len(task.linked_task_ids))
+        fmt.as_key_value("Выполнить до", task.due_date or "не указано"),
+        fmt.as_key_value("Связанных задач", len(task.linked_task_ids)),
     )
 
-async def _update(task_id: str, bot: Bot, builder: InlineKeyboardBuilder) -> dict[str, Any]:
+async def _build_task_view(state: FSMContext, bot: Bot) -> dict[str, Any]:
+    data = await state.get_data()
+    entry_stack: list[str] = data.get("entry_stack", [])
+    state_stack: list[str] = data.get("state_stack", [])
+
+    if not entry_stack:
+        return {"text": "Этот контекст больше недоступен"}
+
+    task_id = entry_stack[-1]
+    builder = InlineKeyboardBuilder()
+    if state_stack:
+        builder.button(text="Назад", callback_data="task:back")
+
     try:
         task = await api.get_task(task_id)
         info = await format_info(task, bot)
-        linked_tasks_content = []
-        for linked_task_id in task.linked_task_ids:
-            linked_task = await api.get_task(linked_task_id)
-            linked_tasks_content.append(Pager.Entry(id=linked_task.id, content=f"[{linked_task.id}] {linked_task.description}"))
-        if len(linked_tasks_content) > 0:
-            pager.render(builder, linked_tasks_content)
-        answer = info.as_kwargs()
-        answer["reply_markup"] = builder.as_markup()
-        return answer
-    except DBAPIException:
-        # FIXME: check if it's not connection error
-        return {"text": "Задача не найдена или больше не существует"}
 
-async def _as_message(message: Message, state: FSMContext, bot: Bot, task_id: str) -> None:
-    data = await state.get_data()
-    entry_stack = data["entry_stack"]
-    entry_stack.append(task_id)
-    await state.update_data(entry_stack=entry_stack)
-    kwargs = await _update(task_id, bot, InlineKeyboardBuilder())
-    await message.answer(**kwargs)
+        if task.linked_task_ids:
+            linked_tasks = await asyncio.gather(
+                *(api.get_task(lt_id) for lt_id in task.linked_task_ids)
+            )
+            linked_content = [
+                Pager.Entry(id=lt.id, content=f"[{lt.id}] {lt.description}")
+                for lt in linked_tasks
+            ]
+            pager.render(builder, linked_content)
+
+        kwargs = info.as_kwargs()
+        kwargs["reply_markup"] = builder.as_markup()
+        return kwargs
+
+    except DBAPIException as e:
+        if e.status_code == 404:
+            return {
+                "text": "Задача не найдена или больше не существует",
+                "reply_markup": builder.as_markup() if state_stack else None,
+            }
+        return {
+            "text": "Сервис базы данных временно недоступен",
+            "reply_markup": builder.as_markup() if state_stack else None,
+        }
 
 @router.callback_query(Task.overview, F.data == "task:back")
 async def _callback_back(
-    callback: CallbackQuery, state: FSMContext,
-    dispatcher: Dispatcher, bot: Bot, event_update: Update
+    callback: CallbackQuery,
+    state: FSMContext,
+    dispatcher: Dispatcher,
+    bot: Bot,
+    event_update: Update,
 ) -> None:
     data = await state.get_data()
-    entry_stack = data["entry_stack"]
-    entry_stack.pop()
-    state_stack = data["state_stack"]
-    previous_state = state_stack.pop()
+    entry_stack: list[str] = list(data.get("entry_stack", []))
+    state_stack: list[str] = list(data.get("state_stack", []))
+
+    if entry_stack:
+        entry_stack.pop()
+    previous_state = state_stack.pop() if state_stack else None
+
     await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
     await state.set_state(previous_state)
+
     if previous_state == Task.overview:
         await _as_callback(callback, state, bot)
     else:
         asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
 
-@router.callback_query(Task.overview, Pager.ControlCallback.filter(
-    (F.context_prefix == "task") & (F.action == Pager.Action.select)))
-async def _callback_entry(callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext, bot: Bot) -> None:
+@router.callback_query(
+    Task.overview,
+    Pager.ControlCallback.filter((F.context_prefix == "task") & (F.action == Pager.Action.select)),
+)
+async def _callback_entry(
+    callback: CallbackQuery,
+    callback_data: Pager.ControlCallback,
+    state: FSMContext,
+    bot: Bot,
+) -> None:
     data = await state.get_data()
-    entry_stack = data["entry_stack"]
-    entry_stack.append(callback_data.entry_id)
-    state_stack = data["state_stack"]
-    state_stack.append(Task.overview)
+    entry_stack = [*data.get("entry_stack", []), callback_data.entry_id]
+    state_stack = [*data.get("state_stack", []), Task.overview]
     await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
     await state.set_state(Task.overview)
     await _as_callback(callback, state, bot)
 
 @router.callback_query(Task.overview)
 async def _as_callback(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
-    data = await state.get_data()
-    entry_stack = data["entry_stack"]
-    if len(entry_stack) == 0:
-        await callback.message.edit_text("Этот контекст больше недоступен")
-        return
-    task_id = entry_stack[-1]
-    builder = InlineKeyboardBuilder()
-    if len(data["state_stack"]) > 0:
-        builder.button(text="Назад", callback_data="task:back")
-    kwargs = await _update(task_id, bot, builder)
-    await callback.message.edit_text(**kwargs)
+    kwargs = await _build_task_view(state, bot)
+    try:
+        await callback.message.edit_text(**kwargs)
+    except aiogram.exceptions.TelegramAPIError:
+        pass
+    finally:
+        await callback.answer()
 
-# FIXME: it's literally the same as `_as_callback`
-@router.message(Task.overview, ~F.text.startswith("/"))
+@router.message(Task.overview, F.text, ~F.text.startswith("/"))
 async def _as_restore(message: Message, state: FSMContext, bot: Bot) -> None:
-    entry_stack = (await state.get_data())["entry_stack"]
-    if len(entry_stack) == 0:
-        await message.answer("Этот контекст больше недоступен")
-        return
-    task_id = entry_stack[-1]
-    builder = InlineKeyboardBuilder()
-    builder.button(text="Назад", callback_data="task:back")
-    kwargs = await _update(task_id, bot, builder)
+    kwargs = await _build_task_view(state, bot)
     await message.answer(**kwargs)
 
 @router.message(Command("task"))
 async def command(message: Message, state: FSMContext, bot: Bot) -> None:
-    await state.set_state(Task.overview)
-    parts = message.text.split(" ")
+    parts = (message.text or "").split()
     if len(parts) != 2:
         await message.answer("Использование: /task <code>номер задачи</code>")
         return
-    await _as_message(message, state, bot, parts[1])
+
+    await state.set_state(Task.overview)
+    await state.update_data(entry_stack=[parts[1]], state_stack=[])
+    kwargs = await _build_task_view(state, bot)
+    await message.answer(**kwargs)

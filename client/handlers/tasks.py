@@ -1,61 +1,62 @@
-import api
-import aiogram
-
-from .util.pager import Pager
-from .util.states import Tasks, Task
 import asyncio
-
+from typing import Any
+import aiogram
 from aiogram import Router, F, Bot, Dispatcher
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
+from aiogram.types import CallbackQuery, Message, Update
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from aiogram.dispatcher.event.bases import SkipHandler
 
-from loguru import logger
+import api
+from .util.pager import Pager
+from .util.states import Tasks, Task
 
 router = Router()
 pager = Pager(context_prefix="tasks", router=router, context_state=Tasks.overview)
 
-async def _update() -> tuple[str, InlineKeyboardMarkup | None]:
+async def _overview() -> dict[str, Any]:
     tasks = await api.get_tasks()
-    content = []
-    for task in tasks:
-        content.append(Pager.Entry(id=task.id, content=f"[{task.id}] {task.description}"))
+    content = [
+        Pager.Entry(id=task.id, content=f"[{task.id}] {task.description}")
+        for task in tasks
+    ]
     markup = None
-    if len(tasks) != 0:
+    if content:
         builder = InlineKeyboardBuilder()
         pager.render(builder, content)
         markup = builder.as_markup()
-    return (f"Всего задач: {len(tasks)}", markup)
+    return {"text": f"Всего задач: {len(tasks)}", "reply_markup": markup}
 
 @router.message(Command("tasks"))
-@router.message(Tasks.overview, ~F.text.startswith("/"))
+@router.message(Tasks.overview, F.text, ~F.text.startswith("/"))
 async def command(message: Message, state: FSMContext) -> None:
     await state.set_state(Tasks.overview)
-    text, markup = await _update()
-    await message.answer(text, reply_markup=markup)
+    kwargs = await _overview()
+    await message.answer(**kwargs)
 
-@router.callback_query(Tasks.overview, Pager.ControlCallback.filter(
-    (F.context_prefix == "tasks") & (F.action == Pager.Action.select)))
+@router.callback_query(
+    Tasks.overview,
+    Pager.ControlCallback.filter((F.context_prefix == "tasks") & (F.action == Pager.Action.select)),
+)
 async def _callback_entry(
-    callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext,
-    dispatcher: Dispatcher, bot: Bot, event_update: Update
+    callback: CallbackQuery,
+    callback_data: Pager.ControlCallback,
+    state: FSMContext,
+    dispatcher: Dispatcher,
+    bot: Bot,
+    event_update: Update,
 ) -> None:
     data = await state.get_data()
-    entry_stack = data["entry_stack"]
-    entry_stack = [callback_data.entry_id]
-    state_stack = data["state_stack"]
-    state_stack.append(Tasks.overview)
-    await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
+    state_stack = [*data.get("state_stack", []), Tasks.overview]
+    await state.update_data(entry_stack=[callback_data.entry_id], state_stack=state_stack)
     await state.set_state(Task.overview)
     asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
 
 @router.callback_query(Tasks.overview)
-async def _callback_contextual(callback: CallbackQuery, state: FSMContext) -> None:
-    text, markup = await _update()
+async def _callback_contextual(callback: CallbackQuery) -> None:
+    kwargs = await _overview()
     try:
-        await callback.message.edit_text(text, reply_markup=markup)
+        await callback.message.edit_text(**kwargs)
     except aiogram.exceptions.TelegramAPIError:
         pass
     finally:
