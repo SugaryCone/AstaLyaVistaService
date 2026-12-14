@@ -16,7 +16,7 @@ from aiogram.fsm.storage.base import StorageKey
 
 from handlers.util.userscope import UserScopeMiddleware
 from handlers.util.states import Start
-from handlers import start, helpme, tasks, task, projects, project, employees, employee
+from handlers import start, helpme, tasks, task, newtask, projects, project, employees, employee
 
 
 class CustomMemoryStorage(MemoryStorage):
@@ -57,6 +57,7 @@ async def main() -> None:
         helpme.router,
         tasks.router,
         task.router,
+        newtask.router,
         projects.router,
         project.router,
         employees.router,

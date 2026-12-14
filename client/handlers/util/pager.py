@@ -73,32 +73,44 @@ class Pager(UserScopeBase):
         await state.set_state(previous_state)
         asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
         
-    def __init__(self, context_prefix: str, router: Router, context_state: State, page_current: int = 1, entries_per_page: int = 10, characters_per_entry: int = 50):
+    def __init__(
+        self,
+        context_prefix: str,
+        router: Router,
+        context_state: State | tuple[State, ...],
+        page_current: int = 1,
+        entries_per_page: int = 10,
+        characters_per_entry: int = 50,
+    ):
         super().__init__(instance_key=context_prefix)
         self.page_current = page_current
         self.entries_per_page = entries_per_page
         self.characters_per_entry = characters_per_entry
+
+        target_states = context_state if isinstance(context_state, tuple) else (context_state,)
+
         router.callback_query.register(
             self._callback_pagination,
             Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.page_next)),
-            StateFilter(context_state)
+            StateFilter(*target_states),
         )
         router.callback_query.register(
             self._callback_pagination,
             Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.page_previous)),
-            StateFilter(context_state)
+            StateFilter(*target_states),
         )
         router.callback_query.register(
             self._callback_goto,
             Pager.ControlCallback.filter((F.context_prefix == self._instance_key) & (F.action == Pager.Action.goto)),
-            StateFilter(context_state)
+            StateFilter(*target_states),
         )
         router.message.register(
             self._callback_goto_page,
             ~F.text.startswith("/"),
             StateFilter(states.Pager.goto),
-            ContextFilter(context_state)
+            ContextFilter(*target_states),
         )
+
 
     def render(self, builder: InlineKeyboardBuilder, content: list[Entry]) -> InlineKeyboardBuilder:
         num_pages = (len(content) + self.entries_per_page - 1) // self.entries_per_page

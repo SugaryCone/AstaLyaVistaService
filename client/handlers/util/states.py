@@ -17,14 +17,13 @@ class Tasks(StatesGroup):
 class Task(StatesGroup):
     overview = State()
 
-class TaskNew(StatesGroup):
+class NewTask(StatesGroup):
     overview = State()
-    project = State()
-    employee = State()
-    description = State()
-    status = State()
-    linked_tasks = State()
-    date_due = State()
+    edit_type = State()
+    edit_status = State()
+    edit_description = State()
+    edit_due_date = State()
+    edit_spent_minutes = State()
 
 class Projects(StatesGroup):
     overview = State()

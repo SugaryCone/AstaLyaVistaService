@@ -182,6 +182,10 @@ async def new_project(project: ProjectCreate) -> Project:
     return await _DBAPIManager.api._.projects.create_project(data=project)
 
 @handle_api_errors
+async def new_task(task: TaskCreate) -> TaskRead:
+    return await _DBAPIManager.api._.tasks.create_task(data=task)
+
+@handle_api_errors
 async def get_search_employee(employee_id: str) -> EmployeeRead:
     return await _DBAPIManager.api._.employees.get_employee(
         parameters={"employee_id": employee_id}
