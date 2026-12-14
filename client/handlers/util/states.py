@@ -14,6 +14,8 @@ class Pager(StatesGroup):
 class Tasks(StatesGroup):
     overview = State()
     select = State()
+    filter = State()
+    filter_status = State()
 
 class Task(StatesGroup):
     overview = State()
