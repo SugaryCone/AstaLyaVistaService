@@ -13,18 +13,21 @@ class Pager(StatesGroup):
 
 class Tasks(StatesGroup):
     overview = State()
+    select = State()
+    filter = State()
+    filter_status = State()
 
 class Task(StatesGroup):
     overview = State()
+    edit_status = State()
 
-class TaskNew(StatesGroup):
+class NewTask(StatesGroup):
     overview = State()
-    project = State()
-    employee = State()
-    description = State()
-    status = State()
-    linked_tasks = State()
-    date_due = State()
+    edit_type = State()
+    edit_status = State()
+    edit_description = State()
+    edit_due_date = State()
+    edit_spent_minutes = State()
 
 class Projects(StatesGroup):
     overview = State()
@@ -32,7 +35,15 @@ class Projects(StatesGroup):
     new_code = State()
     select = State()
 
+class Project(StatesGroup):
+    overview = State()
+
 class Employees(StatesGroup):
     overview = State()
-    new_employee = State()
+    new = State()
+    new_last_name = State()
+    new_telegram_id = State()
     select = State()
+
+class Employee(StatesGroup):
+    overview = State()

@@ -7,7 +7,13 @@ from dotenv import load_dotenv
 from loguru import logger
 from aiopenapi3 import OpenAPI
 from aiopenapi3.v30.servers import Server
-from aiopenapi3.errors import RequestError, ResponseError, HTTPError
+from aiopenapi3.errors import (
+    HTTPStatusIndicatedError,
+    HTTPStatusError,
+    RequestError,
+    ResponseError,
+    HTTPError
+)
 
 
 class _PersistentAsyncClient(httpx2.AsyncClient):
@@ -93,28 +99,48 @@ def handle_api_errors(fn):
     async def wrapper(*args, **kwargs):
         try:
             return await fn(*args, **kwargs)
-        except HTTPError as e:
-            status = e.status_code
-            detail = getattr(e.data, "detail", None) if getattr(e, "data", None) else e.response.text
-            logger.warning(f"API responded {status} in {fn.__name__}: {detail}")
-            raise DBAPIException(f"Server error ({status})", status_code=status, detail=detail)
-        except ResponseError as e:
-            logger.error(f"Response validation/parsing error in {fn.__name__}: {e}")
-            raise DBAPIException("Invalid response from Database API")
-        except httpx2.TimeoutException:
-            raise DBAPIException("Database API timeout")
-        except httpx2.ConnectError:
-            raise DBAPIException("Database API unavailable")
-        except (RequestError, OpenAPIError) as e:
-            logger.error(f"OpenAPI error in {fn.__name__}: {e}")
-            raise DBAPIException("Request error")
+
+        # 4xx/5xx documented in openapi.json (HTTPClientError, HTTPServerError)
+        except HTTPStatusIndicatedError as e:
+            detail = getattr(e.data, "detail", None)
+            logger.warning(f"API responded {e.status_code} in {fn.__name__}: {detail}")
+            raise DBAPIException(
+                f"Server error ({e.status_code})",
+                status_code=e.status_code,
+                detail=detail,
+            )
+
+        # undocumented HTTP status code (e.g. 502 Bad Gateway from proxy)
+        except HTTPStatusError as e:
+            logger.warning(f"API responded undocumented {e.http_status} in {fn.__name__}: {e.message}")
+            raise DBAPIException(
+                f"Server error ({e.http_status})",
+                status_code=e.http_status,
+                detail=e.message,
+            )
+
+        # timeouts, connect errors, etc.
+        except RequestError as e:
+            cause = e.__cause__
+            if isinstance(cause, httpx2.TimeoutException):
+                raise DBAPIException("Database API timeout")
+            if isinstance(cause, httpx2.ConnectError):
+                raise DBAPIException("Database API unavailable")
+            logger.error(f"Request error in {fn.__name__}: {e}")
+            raise DBAPIException("Database API connection error")
+
+        # o valid status handling
+        except (ResponseError, HTTPError) as e:
+            logger.error(f"Response/OpenAPI error in {fn.__name__}: {e}")
+            raise DBAPIException("Database API communication error")
 
     return wrapper
 
 
 @handle_api_errors
 async def get_tasks(**filters: Any) -> list[TaskRead]:
-    return await _DBAPIManager.api._.tasks.list_tasks(parameters=filters)
+    params = {k: v for k, v in filters.items() if v is not None}
+    return await _DBAPIManager.api._.tasks.list_tasks(parameters=params)
 
 @handle_api_errors
 async def get_task(task_id: str) -> TaskRead:
@@ -140,8 +166,13 @@ async def get_employee_telegram_registered(telegram_id: int) -> bool:
         raise
 
 @handle_api_errors
-async def get_employees() -> list[Employee]:
-    return await _DBAPIManager.api._.employees.list_employees()
+async def get_employees() -> list[EmployeeRead]:
+    employees_short = await _DBAPIManager.api._.employees.list_employees()
+    employees = []
+    for employee_short in employees_short:
+        employee = await get_search_employee(employee_short.id)
+        employees.append(employee)
+    return employees
 
 @handle_api_errors
 async def new_employee(employee: EmployeeCreate) -> EmployeeRead:
@@ -150,6 +181,17 @@ async def new_employee(employee: EmployeeCreate) -> EmployeeRead:
 @handle_api_errors
 async def new_project(project: ProjectCreate) -> Project:
     return await _DBAPIManager.api._.projects.create_project(data=project)
+
+@handle_api_errors
+async def new_task(task: TaskCreate) -> TaskRead:
+    return await _DBAPIManager.api._.tasks.create_task(data=task)
+
+@handle_api_errors
+async def change_task_status(task_id: str, status: TaskStatus) -> TaskRead:
+    return await _DBAPIManager.api._.tasks.change_status(
+        parameters={"task_id": task_id},
+        data=StatusUpdate(status=status),
+    )
 
 @handle_api_errors
 async def get_search_employee(employee_id: str) -> EmployeeRead:
