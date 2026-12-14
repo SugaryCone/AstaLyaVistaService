@@ -32,6 +32,9 @@ class Projects(StatesGroup):
     new_code = State()
     select = State()
 
+class Project(StatesGroup):
+    overview = State()
+
 class Employees(StatesGroup):
     overview = State()
     new = State()
