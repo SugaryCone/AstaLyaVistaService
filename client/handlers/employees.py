@@ -1,15 +1,16 @@
 from typing import Any
+import asyncio
 import aiogram
-from aiogram import Router, F
+from aiogram import Router, F, Dispatcher, Bot
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardButton
 from pydantic import ValidationError
 
 import api
 from .util.pager import Pager
-from .util.states import Employees
+from .util.states import Employees, Employee
 
 router = Router()
 pager = Pager(context_prefix="employees", router=router, context_state=Employees.overview)
@@ -47,6 +48,24 @@ async def _callback_employees_new(callback: CallbackQuery, state: FSMContext) ->
 async def _callback_employees_cancel(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(Employees.overview)
     await _callback_contextual(callback)
+
+@router.callback_query(
+    Employees.overview,
+    Pager.ControlCallback.filter((F.context_prefix == "employees") & (F.action == Pager.Action.select)),
+)
+async def _callback_entry(
+    callback: CallbackQuery,
+    callback_data: Pager.ControlCallback,
+    state: FSMContext,
+    dispatcher: Dispatcher,
+    bot: Bot,
+    event_update: Update,
+) -> None:
+    data = await state.get_data()
+    state_stack = [*data.get("state_stack", []), Employees.overview]
+    await state.update_data(entry_stack=[callback_data.entry_id], state_stack=state_stack)
+    await state.set_state(Employee.overview)
+    asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
 
 @router.callback_query(Employees.overview)
 async def _callback_contextual(callback: CallbackQuery) -> None:

@@ -41,3 +41,6 @@ class Employees(StatesGroup):
     new_last_name = State()
     new_telegram_id = State()
     select = State()
+
+class Employee(StatesGroup):
+    overview = State()
