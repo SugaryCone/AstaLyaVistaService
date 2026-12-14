@@ -165,8 +165,13 @@ async def get_employee_telegram_registered(telegram_id: int) -> bool:
         raise
 
 @handle_api_errors
-async def get_employees() -> list[Employee]:
-    return await _DBAPIManager.api._.employees.list_employees()
+async def get_employees() -> list[EmployeeRead]:
+    employees_short = await _DBAPIManager.api._.employees.list_employees()
+    employees = []
+    for employee_short in employees_short:
+        employee = await get_search_employee(employee_short.id)
+        employees.append(employee)
+    return employees
 
 @handle_api_errors
 async def new_employee(employee: EmployeeCreate) -> EmployeeRead:
