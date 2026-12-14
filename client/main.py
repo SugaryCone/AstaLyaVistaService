@@ -16,7 +16,7 @@ from aiogram.fsm.storage.base import StorageKey
 
 from handlers.util.userscope import UserScopeMiddleware
 from handlers.util.states import Start
-from handlers import start, helpme, tasks, task, projects
+from handlers import start, helpme, tasks, task, projects, employees
 
 
 class CustomMemoryStorage(MemoryStorage):
@@ -52,7 +52,14 @@ async def main() -> None:
     dp = Dispatcher(storage=CustomMemoryStorage())
     dp.shutdown.register(on_shutdown)
     dp.update.middleware(UserScopeMiddleware())
-    dp.include_routers(start.router, helpme.router, tasks.router, task.router, projects.router)
+    dp.include_routers(
+        start.router,
+        helpme.router,
+        tasks.router,
+        task.router,
+        projects.router,
+        employees.router
+    )
 
     logger.info("Polling started")
     await dp.start_polling(bot)

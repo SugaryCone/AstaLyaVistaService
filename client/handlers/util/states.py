@@ -34,5 +34,7 @@ class Projects(StatesGroup):
 
 class Employees(StatesGroup):
     overview = State()
-    new_employee = State()
+    new = State()
+    new_last_name = State()
+    new_telegram_id = State()
     select = State()

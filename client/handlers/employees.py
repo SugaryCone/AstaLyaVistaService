@@ -1,0 +1,125 @@
+from typing import Any
+import aiogram
+from aiogram import Router, F
+from aiogram.filters import Command, StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardButton
+from pydantic import ValidationError
+
+import api
+from .util.pager import Pager
+from .util.states import Employees
+
+router = Router()
+pager = Pager(context_prefix="employees", router=router, context_state=Employees.overview)
+
+def _cancel_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Отмена", callback_data="employees:cancel")
+    ]])
+
+async def _overview() -> dict[str, Any]:
+    employees = await api.get_employees()
+    content = [
+        Pager.Entry(id=emp.id, content=f"[{emp.id}] {emp.last_name} {emp.first_name}")
+        for emp in employees
+    ]
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Создать сотрудника", callback_data="employees:new")
+    if len(employees) != 0:
+        pager.render(builder, content)
+    return {"text": f"Всего сотрудников: {len(employees)}", "reply_markup": builder.as_markup()}
+
+@router.callback_query(Employees.overview, F.data == "employees:new")
+async def _callback_employees_new(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(Employees.new)
+    await callback.message.edit_text(
+        text="Введите имя нового сотрудника",
+        reply_markup=_cancel_markup(),
+    )
+    await callback.answer()
+
+@router.callback_query(
+    StateFilter(Employees.new, Employees.new_last_name, Employees.new_telegram_id),
+    F.data == "employees:cancel",
+)
+async def _callback_employees_cancel(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(Employees.overview)
+    await _callback_contextual(callback)
+
+@router.callback_query(Employees.overview)
+async def _callback_contextual(callback: CallbackQuery) -> None:
+    kwargs = await _overview()
+    try:
+        await callback.message.edit_text(**kwargs)
+    except aiogram.exceptions.TelegramAPIError:
+        pass
+    finally:
+        await callback.answer()
+
+@router.message(Employees.new, F.text, ~F.text.startswith("/"))
+async def _message_employees_new(message: Message, state: FSMContext) -> None:
+    await state.set_state(Employees.new_last_name)
+    await state.update_data(new_employee_first_name=message.text)
+    await message.answer(
+        text=f"Имя: \"{message.text}\". Теперь введите фамилию сотрудника",
+        reply_markup=_cancel_markup(),
+    )
+
+@router.message(Employees.new_last_name, F.text, ~F.text.startswith("/"))
+async def _message_employees_new_last_name(message: Message, state: FSMContext) -> None:
+    await state.set_state(Employees.new_telegram_id)
+    await state.update_data(new_employee_last_name=message.text)
+    await message.answer(
+        text=f"Фамилия: \"{message.text}\". Теперь введите числовой Telegram ID сотрудника",
+        reply_markup=_cancel_markup(),
+    )
+
+@router.message(Employees.new_telegram_id, F.text, ~F.text.startswith("/"))
+async def _message_employees_new_telegram_id(message: Message, state: FSMContext) -> None:
+    if not message.text.isdigit():
+        await message.answer(
+            text="Telegram ID должен быть положительным целым числом. Попробуйте ещё раз",
+            reply_markup=_cancel_markup(),
+        )
+        return
+
+    data = await state.get_data()
+    try:
+        payload = api.EmployeeCreate(
+            first_name=data["new_employee_first_name"],
+            last_name=data["new_employee_last_name"],
+            telegram_user_id=int(message.text),
+        )
+    except ValidationError:
+        await state.set_state(Employees.overview)
+        await message.answer("Некорректные данные сотрудника (превышена длина или неверный формат)")
+        await command(message, state)
+        return
+
+    try:
+        created = await api.new_employee(payload)
+        await message.answer(text=f"Сотрудник №{created.id} успешно создан")
+        await command(message, state)
+    except api.DBAPIException as e:
+        if e.status_code == 409:
+            await message.answer(
+                text="Этот Telegram ID уже занят. Введите другой Telegram ID",
+                reply_markup=_cancel_markup(),
+            )
+        elif e.status_code == 422:
+            await state.set_state(Employees.overview)
+            await message.answer("Ошибка валидации данных на сервере")
+            await command(message, state)
+        else:
+            await state.set_state(Employees.overview)
+            await message.answer("Неизвестная ошибка при создании сотрудника")
+            await command(message, state)
+
+@router.message(Command("employees"))
+@router.message(Employees.overview, ~F.text.startswith("/"))
+async def command(message: Message, state: FSMContext) -> None:
+    await state.set_state(Employees.overview)
+    kwargs = await _overview()
+    await message.answer(**kwargs)
