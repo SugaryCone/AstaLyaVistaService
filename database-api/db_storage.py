@@ -8,9 +8,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
 from models import (
     Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
-    TaskCreate, TaskRecord, TaskStatus, TaskType,
+    Stage, TaskCreate, TaskRecord, TaskStatus, TaskType,
 )
-from db_models import TaskDB, ProjectDB, EmployeeDB, task_links
+from db_models import TaskDB, ProjectDB, EmployeeDB, StageDB, task_links
 from storage import ProjectCodeInUse, TelegramIdInUse
 
 # IDs of the read-only dictionaries seeded by 01.sql.
@@ -54,9 +54,15 @@ class PostgresTaskRepository:
             db = self._session.get()
             db.query(TaskDB).limit(0).all()
             db.query(task_links).limit(0).all()
+            db.query(StageDB).limit(0).all()
 
     def close(self) -> None:
         self.engine.dispose()
+
+    def list_stages(self) -> list[Stage]:
+        with self.transaction():
+            stages = self._session.get().query(StageDB).order_by(StageDB.id).all()
+            return [Stage(id=str(stage.id), name=stage.name) for stage in stages]
 
     def list_projects(self) -> list[Project]:
         with self.transaction():
@@ -164,6 +170,7 @@ class PostgresTaskRepository:
             id=str(task_db.id),
             number=task_db.number,
             project_id=str(task_db.project_id),
+            stage_id=str(task_db.stage_id) if task_db.stage_id is not None else None,
             assignee_id=str(task_db.employee_id) if task_db.employee_id is not None else None,
             description=task_db.description,
             status=TaskStatus(status_str),
@@ -175,13 +182,16 @@ class PostgresTaskRepository:
 
     def list_tasks(
         self, *, assignee_id: str | None = None, project_id: str | None = None,
+        stage_id: str | None = None,
         status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
         today: date | None = None,
     ) -> list[TaskRecord]:
         with self.transaction():
             db = self._session.get()
             query = db.query(TaskDB)
-            for value, column in ((project_id, TaskDB.project_id), (assignee_id, TaskDB.employee_id)):
+            for value, column in (
+                (project_id, TaskDB.project_id), (assignee_id, TaskDB.employee_id), (stage_id, TaskDB.stage_id),
+            ):
                 if value is not None:
                     identifier = _database_id(value)
                     if identifier is None:
@@ -225,9 +235,11 @@ class PostgresTaskRepository:
             # We need to map the string status/type back to IDs
             state_id = TASK_STATUSES[task.status]
             type_id = TASK_TYPES[task.type]
+            stage_id = int(task.stage_id) if task.stage_id is not None else None
 
             if existing:
                 existing.project_id = int(task.project_id)
+                existing.stage_id = stage_id
                 existing.employee_id = int(task.assignee_id) if task.assignee_id is not None else None
                 existing.description = task.description
                 existing.state_id = state_id
@@ -246,6 +258,7 @@ class PostgresTaskRepository:
             else:
                 new_task = TaskDB(
                     project_id=int(task.project_id),
+                    stage_id=stage_id,
                     employee_id=int(task.assignee_id) if task.assignee_id is not None else None,
                     description=task.description,
                     state_id=state_id,

@@ -25,6 +25,11 @@ class EmployeeDB(Base):
     surname = Column(String(255), nullable=False)
     telegram_user_id = Column(BigInteger, nullable=False, unique=True)
 
+class StageDB(Base):
+    __tablename__ = "stages"
+    id = Column(BigInteger, Identity(always=True), primary_key=True)
+    name = Column(String(255), nullable=False)
+
 class StateDB(Base):
     __tablename__ = "states"
     id = Column(Integer, primary_key=True, autoincrement=False)
@@ -39,6 +44,7 @@ class TaskDB(Base):
     __tablename__ = "tasks"
     id = Column(BigInteger, Identity(always=True), primary_key=True)
     project_id = Column(BigInteger, ForeignKey("projects.id"), nullable=False)
+    stage_id = Column(BigInteger, ForeignKey("stages.id"), nullable=True)
     employee_id = Column(BigInteger, ForeignKey("employees.id"), nullable=True)
     description = Column(Text, nullable=False)
     state_id = Column(BigInteger, ForeignKey("states.id"), nullable=False)

@@ -1,5 +1,6 @@
 """Task behavior and validation, independent of HTTP and storage implementation."""
 
+from collections import defaultdict
 from collections.abc import Callable
 from datetime import date
 
@@ -11,9 +12,11 @@ from models import (
     Project,
     ProjectCreate,
     ProjectUpdate,
+    Stage,
     TaskCreate,
     TaskRead,
     TaskRecord,
+    TaskStageGroup,
     TaskStatus,
     TaskUpdate,
 )
@@ -35,6 +38,10 @@ class TaskService:
     def list_projects(self) -> list[Project]:
         with self.repository.transaction():
             return self.repository.list_projects()
+
+    def list_stages(self) -> list[Stage]:
+        with self.repository.transaction():
+            return self.repository.list_stages()
 
     def create_project(self, payload: ProjectCreate) -> Project:
         with self.repository.transaction():
@@ -93,6 +100,10 @@ class TaskService:
     def _validate_references(self, task: TaskCreate, task_id: str | None = None) -> None:
         if task.project_id not in {project.id for project in self.repository.list_projects()}:
             raise ServiceError(422, f"Проект {task.project_id} не найден")
+        if task.stage_id is not None and task.stage_id not in {
+            stage.id for stage in self.repository.list_stages()
+        }:
+            raise ServiceError(422, f"Stage {task.stage_id} not found")
         if task.assignee_id is not None and task.assignee_id not in {
             employee.id for employee in self.repository.list_employees()
         }:
@@ -108,6 +119,7 @@ class TaskService:
         *,
         assignee_id: str | None = None,
         project_id: str | None = None,
+        stage_id: str | None = None,
         status: TaskStatus | None = None,
         overdue: bool | None = None,
         open_only: bool = False,
@@ -115,10 +127,36 @@ class TaskService:
         with self.repository.transaction():
             today = self.today()
             tasks = self.repository.list_tasks(
-                today=today, assignee_id=assignee_id, project_id=project_id,
+                today=today, assignee_id=assignee_id, project_id=project_id, stage_id=stage_id,
                 status=status, overdue=overdue, open_only=open_only,
             )
             return [self._read(task, today) for task in tasks]
+
+    def group_tasks_by_stage(
+        self,
+        *,
+        assignee_id: str | None = None,
+        project_id: str | None = None,
+        stage_id: str | None = None,
+        status: TaskStatus | None = None,
+        overdue: bool | None = None,
+        open_only: bool = False,
+    ) -> list[TaskStageGroup]:
+        with self.repository.transaction():
+            grouped: dict[str | None, list[TaskRead]] = defaultdict(list)
+            tasks = self.list_tasks(
+                assignee_id=assignee_id, project_id=project_id, stage_id=stage_id,
+                status=status, overdue=overdue, open_only=open_only,
+            )
+            for task in tasks:
+                grouped[task.stage_id].append(task)
+            groups = [
+                TaskStageGroup(stage_id=stage.id, stage_name=stage.name, tasks=grouped[stage.id])
+                for stage in self.repository.list_stages() if stage.id in grouped
+            ]
+            if None in grouped:
+                groups.append(TaskStageGroup(stage_id=None, stage_name="No stage", tasks=grouped[None]))
+            return groups
 
     def get_task(self, task_id: str) -> TaskRead:
         with self.repository.transaction():

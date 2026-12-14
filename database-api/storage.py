@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from models import (
     Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
-    TaskCreate, TaskRecord, TaskStatus,
+    Stage, TaskCreate, TaskRecord, TaskStatus,
 )
 
 
@@ -32,6 +32,8 @@ class TaskRepository(Protocol):
 
     def list_projects(self) -> list[Project]: ...
 
+    def list_stages(self) -> list[Stage]: ...
+
     def create_project(self, payload: ProjectCreate) -> Project: ...
 
     def update_project(self, project_id: str, payload: ProjectUpdate) -> Project | None: ...
@@ -48,6 +50,7 @@ class TaskRepository(Protocol):
 
     def list_tasks(
         self, *, assignee_id: str | None = None, project_id: str | None = None,
+        stage_id: str | None = None,
         status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
         today: date | None = None,
     ) -> list[TaskRecord]: ...
@@ -65,10 +68,11 @@ class MemoryTaskRepository:
     storage_kind = "memory"
 
     def __init__(
-        self, projects: list[Project], employees: list[EmployeeRead], tasks: list[TaskRecord]
+        self, projects: list[Project], employees: list[EmployeeRead], tasks: list[TaskRecord], stages: list[Stage]
     ) -> None:
         self._lock = RLock()
         self._projects = {project.id: project.model_copy(deep=True) for project in projects}
+        self._stages = {stage.id: stage.model_copy() for stage in stages}
         self._employees = {e.id: e.model_copy(deep=True) for e in employees}
         self._tasks = {task.id: task.model_copy(deep=True) for task in tasks}
         self._counters = {project.id: 0 for project in projects}
@@ -89,6 +93,9 @@ class MemoryTaskRepository:
 
     def list_projects(self) -> list[Project]:
         return [project.model_copy(deep=True) for project in self._projects.values()]
+
+    def list_stages(self) -> list[Stage]:
+        return [stage.model_copy() for stage in self._stages.values()]
 
     def create_project(self, payload: ProjectCreate) -> Project:
         if any(project.code == payload.code for project in self._projects.values()):
@@ -143,6 +150,7 @@ class MemoryTaskRepository:
 
     def list_tasks(
         self, *, assignee_id: str | None = None, project_id: str | None = None,
+        stage_id: str | None = None,
         status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
         today: date | None = None,
     ) -> list[TaskRecord]:
@@ -151,6 +159,7 @@ class MemoryTaskRepository:
             task.model_copy(deep=True) for task in self._tasks.values()
             if (assignee_id is None or task.assignee_id == assignee_id)
             and (project_id is None or task.project_id == project_id)
+            and (stage_id is None or task.stage_id == stage_id)
             and (status is None or task.status == status)
             and (not open_only or task.status != TaskStatus.CLOSED)
             and (overdue is None or overdue == (

@@ -2,11 +2,15 @@
 
 from datetime import date, timedelta
 
-from models import EmployeeRead, Project, TaskRecord, TaskStatus, TaskType
+from models import EmployeeRead, Project, Stage, TaskRecord, TaskStatus, TaskType
 from storage import MemoryTaskRepository
 
 
 def create_demo_repository(today: date) -> MemoryTaskRepository:
+    stages = [
+        Stage(id=str(index), name=name)
+        for index, name in enumerate(("Analysis", "Design", "Development", "Testing", "Deployment"), 1)
+    ]
     projects = [
         Project(id="project-asta", code="ASTA", name="Система ведения задач"),
         Project(id="project-web", code="WEB", name="Клиент приложения"),
@@ -80,4 +84,4 @@ def create_demo_repository(today: date) -> MemoryTaskRepository:
             description="Выбрать интерфейс будущего клиента",
         ),
     ]
-    return MemoryTaskRepository(projects, employees, tasks)
+    return MemoryTaskRepository(projects, employees, tasks, stages)
