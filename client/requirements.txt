@@ -1,6 +1,6 @@
 aiogram==3.31.0
-aiohttp==3.14.5
 aiohttp_socks==0.12.0
 python-dotenv==1.2.4
-requests==2.34.2
 loguru==0.8.0
+aiopenapi3==0.11.0
+httpx2==2.18.1

@@ -2,7 +2,12 @@ from .util.pager import Pager
 from .util.states import Task
 
 import api
-import aiohttp
+from api import (
+    DBAPIException,
+    TaskRead,
+    TaskType,
+    TaskStatus,
+)
 import asyncio
 
 from aiogram import html, Bot, Router, F, Dispatcher
@@ -15,52 +20,53 @@ from typing import Any
 
 from loguru import logger
 
-TASK_TYPE = {
-    "task": "Задача",
-    "bug": "Ошибка",
-    "requirement": "Требование",
+TASK_TYPE_STR = {
+    TaskType.task: "Задача",
+    TaskType.bug: "Ошибка",
+    TaskType.requirement: "Требование",
 }
 
-TASK_STATUS = {
-    "registered": "Зарегистрирован",
-    "in_progress": "В реализации",
-    "in_review": "На проверке",
-    "rework": "На исправлении ошибок",
-    "closed": "Закрыт",
+TASK_STATUS_STR = {
+    TaskStatus.registered: "Зарегистрирован",
+    TaskStatus.in_progress: "В реализации",
+    TaskStatus.in_review: "На проверке",
+    TaskStatus.rework: "На исправлении ошибок",
+    TaskStatus.closed: "Закрыт",
 }
 
 router = Router()
 pager = Pager(context_prefix="task", router=router, context_state=Task.overview)
 
-async def format_info(task: dict, bot: Bot) -> fmt.Text:
+async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
     try:
-        project = await api.get_search_project(task["project_id"])
-        project_name = project["name"]
-    except aiohttp.ClientResponseError:
+        project = await api.get_search_project(task.project_id)
+        project_name = project.name
+    except DBAPIException:
+        # FIXME: check if it's not connection error
         project_name = html.italic("Без названия")
     
     try:
-        # employee = await api.get_search_employee(task["assignee_id"])
-        # name = employee["first_name"] + " " + employee["last_name"]
+        employee = await api.get_search_employee(task.assignee_id)
+        employee_name = f"{employee.first_name} {employee.last_name}"
         # telegram_username = (await bot.get_chat(employee["telegram_id"])).username
         # employee_name = html.link(name, f"https://t.me/{telegram_username}") if telegram_username is not None else name + html.italic("(без username)")
-        employee_name = (await api.get_search_employee(task["assignee_id"]))["name"]
 
-    except aiohttp.ClientResponseError:
+    except DBAPIException:
+        # FIXME: check if it's not connection error
         employee_name = html.italic("Не установлен")
 
     return fmt.as_list(
-        fmt.as_key_value("Задача", task["id"]),
-        fmt.as_key_value("Статус", TASK_STATUS[task["status"]]),
-        fmt.as_key_value("Тип", TASK_TYPE[task["type"]]),
+        fmt.as_key_value("Задача", task.id),
+        fmt.as_key_value("Статус", TASK_STATUS_STR[task.status]),
+        fmt.as_key_value("Тип", TASK_TYPE_STR[task.type]),
         fmt.as_key_value("Проект", project_name),
         fmt.as_key_value("Исполнитель", employee_name),
-        fmt.as_key_value("Описание", task["description"]),
-        fmt.as_key_value("Открыта", "да" if task["is_open"] else "нет"),
-        fmt.as_key_value("Просрочена", "да" if task["is_overdue"] else "нет"),
-        fmt.as_key_value("Времени затрачено (мин)", task["spent_minutes"]),
-        fmt.as_key_value("Выполнить до", task["due_date"]),
-        fmt.as_key_value("Связанных задач", len(task["linked_task_ids"]))
+        fmt.as_key_value("Описание", task.description),
+        fmt.as_key_value("Открыта", "да" if task.is_open else "нет"),
+        fmt.as_key_value("Просрочена", "да" if task.is_overdue else "нет"),
+        fmt.as_key_value("Времени затрачено (мин)", task.spent_minutes),
+        fmt.as_key_value("Выполнить до", task.due_date),
+        fmt.as_key_value("Связанных задач", len(task.linked_task_ids))
     )
 
 async def _update(task_id: str, bot: Bot, builder: InlineKeyboardBuilder) -> dict[str, Any]:
@@ -68,15 +74,16 @@ async def _update(task_id: str, bot: Bot, builder: InlineKeyboardBuilder) -> dic
         task = await api.get_task(task_id)
         info = await format_info(task, bot)
         linked_tasks_content = []
-        for linked_task_id in task["linked_task_ids"]:
+        for linked_task_id in task.linked_task_ids:
             linked_task = await api.get_task(linked_task_id)
-            linked_tasks_content.append(Pager.Entry(id=linked_task["id"], content=linked_task["description"]))
+            linked_tasks_content.append(Pager.Entry(id=linked_task.id, content=f"[{linked_task.id}] {linked_task.description}"))
         if len(linked_tasks_content) > 0:
             pager.render(builder, linked_tasks_content)
         answer = info.as_kwargs()
         answer["reply_markup"] = builder.as_markup()
         return answer
-    except aiohttp.ClientResponseError:
+    except DBAPIException:
+        # FIXME: check if it's not connection error
         return {"text": "Задача не найдена или больше не существует"}
 
 async def _as_message(message: Message, state: FSMContext, bot: Bot, task_id: str) -> None:
@@ -96,7 +103,6 @@ async def _callback_back(
     entry_stack = data["entry_stack"]
     entry_stack.pop()
     state_stack = data["state_stack"]
-    logger.info(f"(_callback_back) state_stack: {state_stack}")
     previous_state = state_stack.pop()
     await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
     await state.set_state(previous_state)
@@ -108,13 +114,11 @@ async def _callback_back(
 @router.callback_query(Task.overview, Pager.ControlCallback.filter(
     (F.context_prefix == "task") & (F.action == Pager.Action.select)))
 async def _callback_entry(callback: CallbackQuery, callback_data: Pager.ControlCallback, state: FSMContext, bot: Bot) -> None:
-    logger.info("Here!")
     data = await state.get_data()
     entry_stack = data["entry_stack"]
     entry_stack.append(callback_data.entry_id)
     state_stack = data["state_stack"]
     state_stack.append(Task.overview)
-    logger.info(f"(_callback_entry) state_stack: {state_stack}")
     await state.update_data(entry_stack=entry_stack, state_stack=state_stack)
     await state.set_state(Task.overview)
     await _as_callback(callback, state, bot)
@@ -138,7 +142,7 @@ async def _as_callback(callback: CallbackQuery, state: FSMContext, bot: Bot) -> 
 async def _as_restore(message: Message, state: FSMContext, bot: Bot) -> None:
     entry_stack = (await state.get_data())["entry_stack"]
     if len(entry_stack) == 0:
-        await callback.message.edit_text("Этот контекст больше недоступен")
+        await message.answer("Этот контекст больше недоступен")
         return
     task_id = entry_stack[-1]
     builder = InlineKeyboardBuilder()

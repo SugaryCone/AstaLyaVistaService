@@ -21,9 +21,7 @@ async def _update() -> tuple[str, InlineKeyboardMarkup | None]:
     tasks = await api.get_tasks()
     content = []
     for task in tasks:
-        id = task["id"]
-        description = task["description"]
-        content.append(Pager.Entry(id=id, content=f"[{id}] {description}"))
+        content.append(Pager.Entry(id=task.id, content=f"[{task.id}] {task.description}"))
     markup = None
     if len(tasks) != 0:
         builder = InlineKeyboardBuilder()

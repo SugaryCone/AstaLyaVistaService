@@ -15,6 +15,7 @@ from aiogram import F, Router
 from aiogram.fsm.state import State
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import CallbackQuery, Message, Update
+from dataclasses import dataclass
 
 from loguru import logger
 
@@ -23,7 +24,8 @@ class Pager(UserScopeBase):
     entries_per_page: int
     characters_per_entry: int
 
-    class Entry(TypedDict):
+    @dataclass
+    class Entry():
         id: str
         content: str
 
@@ -117,11 +119,11 @@ class Pager(UserScopeBase):
         i_begin = (self.page_current - 1) * self.entries_per_page
         i_end = i_begin + self.entries_per_page
         for entry in content[i_begin:i_end]:
-            content = entry["content"]
+            content = entry.content
             if len(content) > self.characters_per_entry:
                 content = content[:self.characters_per_entry] + "…"
             builder.row(InlineKeyboardButton(text=content,
-                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.select, entry_id=entry["id"]).pack()
+                callback_data=Pager.ControlCallback(context_prefix=self._instance_key, action=Pager.Action.select, entry_id=entry.id).pack()
             ))
         builder.row(*row_controls)
 
