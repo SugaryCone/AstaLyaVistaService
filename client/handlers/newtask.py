@@ -14,7 +14,8 @@ import aiogram.utils.formatting as fmt
 import api
 from api import DBAPIException, TaskCreate, TaskStatus, TaskType
 from .employee import format_employee_link
-from .task import TASK_STATUS_STR, TASK_TYPE_STR, _build_task_view
+from loguru import logger
+from .task import TASK_STATUS_STR, TASK_TYPE_STR, _build_task_view, format_info
 from .util.states import Employees, NewTask, Projects, Start, Tasks, Task
 
 router = Router()
@@ -134,6 +135,27 @@ async def _build_overview(draft: TaskDraft, bot: Bot) -> dict[str, Any]:
     kwargs = text.as_kwargs()
     kwargs["reply_markup"] = builder.as_markup()
     return kwargs
+
+
+async def _notify_assignee(task: api.TaskRead, bot: Bot) -> None:
+    if not task.assignee_id:
+        return
+    try:
+        employee = await api.get_search_employee(task.assignee_id)
+        info = await format_info(task, bot)
+        await bot.send_message(
+            chat_id=employee.telegram_user_id,
+            text="Вам назначена новая задача:",
+        )
+        await bot.send_message(
+            chat_id=employee.telegram_user_id,
+            **info.as_kwargs(),
+        )
+    except DBAPIException as e:
+        logger.warning(f"Failed to fetch assignee {task.assignee_id} for notification: {e}")
+    except aiogram.exceptions.TelegramAPIError as e:
+        logger.info(f"Cannot notify assignee {task.assignee_id} via Telegram: {e}")
+
 
 @router.message(Command("newtask"))
 async def command(message: Message, state: FSMContext, bot: Bot) -> None:
@@ -385,6 +407,7 @@ async def _callback_save(callback: CallbackQuery, state: FSMContext, bot: Bot) -
         await callback.answer(f"Ошибка при создании задачи: {e.message}", show_alert=True)
         return
 
+    await _notify_assignee(created, bot)
     await callback.answer("Задача создана!")
     await state.update_data(
         newtask_draft=None,
