@@ -22,10 +22,7 @@ async def _overview() -> dict[str, Any]:
     projects = await api.get_projects()
     content = []
     for project in projects:
-        id = project["id"]
-        code = project["code"]
-        name = project["name"]
-        content.append(Pager.Entry(id=id, content=f"[{id}] [{code}] {name}"))
+        content.append(Pager.Entry(id=project.id, content=f"[{project.id}] [{project.code}] {project.name}"))
     builder = InlineKeyboardBuilder()
     builder.button(text="Создать проект", callback_data="projects:new")
     if len(projects) != 0:
@@ -71,11 +68,11 @@ async def _message_projects_new_code(message: Message, state: FSMContext) -> Non
     name = (await state.get_data())["new_project_name"]
     code = message.text
     try:
-        id = await api.new_project(code, name)
+        id = (await api.new_project(api.ProjectCreate(code=code, name=name))).id
         await message.answer(text=f"Проект №{id} успешно создан")
         await command(message, state)
-    except aiohttp.ClientResponseError as err:
-        if err.code == 409:
+    except api.DBAPIException as e:
+        if e.status_code == 409:
             await message.answer("Такой код уже существует. Введите уникальный код проекта")
         else:
             state.set_state(Projects.overview)
