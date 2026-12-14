@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, FastAPI, Path, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from fixtures import create_demo_repository
@@ -33,6 +34,10 @@ from models import (
 from service import ServiceError, TaskService
 from db_storage import PostgresTaskRepository
 from storage import ProjectCodeInUse, TaskRepository, TelegramIdInUse
+
+
+def _custom_generate_unique_id(route: APIRoute) -> str:
+    return route.name
 
 
 def create_app(
@@ -70,6 +75,7 @@ def create_app(
             "Типы и статусы перечислены в схемах; запросы выполняются без авторизации."
         ),
         lifespan=lifespan,
+        generate_unique_id_function=_custom_generate_unique_id
     )
     service = TaskService(repository, today)
     app.state.task_service = service

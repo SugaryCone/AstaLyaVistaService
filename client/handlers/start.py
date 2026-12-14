@@ -1,5 +1,4 @@
 import api
-import aiohttp
 from .util.states import Start
 from . import helpme
 
@@ -21,9 +20,12 @@ async def _process_name(message: Message, state: FSMContext) -> None:
 @router.message(Start.surname, ~F.text.startswith("/"))
 async def _process_surname(message: Message, state: FSMContext) -> None:
     first_name = (await state.get_data())["register_name"]
-    last_name = message.text
-    id = await api.new_employee(message.from_user.id, first_name, last_name)
-    await message.answer(f"Вы сотрудник №{id}: {last_name} {first_name}.")
+    employee = await api.new_employee(api.EmployeeCreate(
+        telegram_user_id=message.from_user.id,
+        first_name=first_name,
+        last_name=message.text
+    ))
+    await message.answer(f"Вы сотрудник №{employee.id}: {employee.last_name} {first_name}.")
     await helpme.command(message, state)
 
 
