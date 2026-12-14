@@ -15,7 +15,7 @@ import api
 from api import DBAPIException, TaskCreate, TaskStatus, TaskType
 from .employee import format_employee_link
 from .task import TASK_STATUS_STR, TASK_TYPE_STR, _build_task_view
-from .util.states import Employees, NewTask, Projects, Start, Task
+from .util.states import Employees, NewTask, Projects, Start, Tasks, Task
 
 router = Router()
 
@@ -110,7 +110,10 @@ async def _build_overview(draft: TaskDraft, bot: Bot) -> dict[str, Any]:
         fmt.as_key_value("Описание", draft.description or fmt.Italic("Не заполнено (обязательно)")),
         fmt.as_key_value("Выполнить до", draft.due_date or fmt.Italic("Не указано")),
         fmt.as_key_value("Затрачено времени (мин)", draft.spent_minutes),
-        fmt.as_key_value("Связанных задач", len(draft.linked_task_ids)),
+        fmt.as_key_value(
+            f"Связанные задачи ({len(draft.linked_task_ids)})",
+            ", ".join(draft.linked_task_ids) if draft.linked_task_ids else fmt.Italic("Отсутствуют")
+        ),
     )
 
     builder = InlineKeyboardBuilder()
@@ -123,6 +126,7 @@ async def _build_overview(draft: TaskDraft, bot: Bot) -> dict[str, Any]:
     builder.button(text="Описание", callback_data="newtask:edit:description")
     builder.button(text="Выполнить до", callback_data="newtask:edit:due_date")
     builder.button(text="Затрачено минут", callback_data="newtask:edit:spent_minutes")
+    builder.button(text="Связанные задачи", callback_data="newtask:edit:linked_tasks")
     builder.button(text="Отмена", callback_data="newtask:cancel")
     builder.button(text="Сохранить и создать", callback_data="newtask:save")
     builder.adjust(2)
@@ -205,7 +209,7 @@ async def _callback_set_status(callback: CallbackQuery, state: FSMContext, bot: 
     await _callback_overview(callback, state, bot)
 
 
-# --- Select Project / Assignee via external contexts ---
+# --- Select Project / Assignee / Linked tasks via external contexts ---
 
 @router.callback_query(NewTask.overview, F.data == "newtask:edit:project")
 async def _callback_edit_project(
@@ -243,6 +247,28 @@ async def _callback_clear_assignee(callback: CallbackQuery, state: FSMContext, b
     draft.assignee_id = None
     await _save_draft(state, draft)
     await _callback_overview(callback, state, bot)
+
+@router.callback_query(NewTask.overview, F.data == "newtask:edit:linked_tasks")
+async def _callback_edit_linked_tasks(
+    callback: CallbackQuery,
+    state: FSMContext,
+    dispatcher: Dispatcher,
+    bot: Bot,
+    event_update: Update,
+) -> None:
+    data = await state.get_data()
+    draft = TaskDraft.from_dict(data.get("newtask_draft"))
+    state_stack = [*data.get("state_stack", []), NewTask.overview]
+    await state.update_data(
+        state_stack=state_stack,
+        newtask_selecting="linked_tasks",
+        tasks_selected_ids=list(draft.linked_task_ids),
+        tasks_exclude_ids=[],
+        tasks_select_cancelled=False,
+    )
+    await state.set_state(Tasks.select)
+    asyncio.create_task(dispatcher.feed_update(bot=bot, update=event_update))
+
 
 # --- Edit Description ---
 
@@ -382,7 +408,10 @@ async def _callback_overview(callback: CallbackQuery, state: FSMContext, bot: Bo
     draft = TaskDraft.from_dict(data.get("newtask_draft"))
 
     if selecting:
-        if entry_stack:
+        if selecting == "linked_tasks":
+            if not data.get("tasks_select_cancelled", False):
+                draft.linked_task_ids = list(data.get("tasks_selected_ids", []))
+        elif entry_stack:
             selected_id = entry_stack.pop()
             if selecting == "project":
                 draft.project_id = selected_id
@@ -392,6 +421,8 @@ async def _callback_overview(callback: CallbackQuery, state: FSMContext, bot: Bo
             newtask_draft=draft.to_dict(),
             newtask_selecting=None,
             entry_stack=entry_stack,
+            tasks_selected_ids=[],
+            tasks_exclude_ids=[],
         )
 
     kwargs = await _build_overview(draft, bot)

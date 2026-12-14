@@ -13,6 +13,7 @@ class Pager(StatesGroup):
 
 class Tasks(StatesGroup):
     overview = State()
+    select = State()
 
 class Task(StatesGroup):
     overview = State()
