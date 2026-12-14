@@ -49,12 +49,16 @@ async def on_shutdown() -> None:
 
 async def main() -> None:
     proxy = getenv("CLIENT_BOT_PROXY")
-    if proxy is not None:
+    if proxy:
         logger.info(f"Proxy is used: {proxy}")
 
+    token = getenv("CLIENT_BOT_TOKEN")
+    if not token:
+        raise RuntimeError("CLIENT_BOT_TOKEN is not set")
+
     bot = Bot(
-        token=getenv("CLIENT_BOT_TOKEN"),
-        session=AiohttpSession(proxy=proxy),
+        token=token,
+        session=AiohttpSession(proxy=proxy if proxy else None),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=CustomMemoryStorage())
