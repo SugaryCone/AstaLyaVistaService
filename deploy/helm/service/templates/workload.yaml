@@ -40,21 +40,27 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- if .Values.service.enabled }}
           ports:
             - name: {{ .Values.service.portName }}
               containerPort: {{ .Values.service.containerPort }}
-          {{- if or .Values.env .Values.secretEnv }}
+          {{- end }}
+          {{- $secretEnv := concat .Values.secretEnv .Values.optionalSecretEnv }}
+          {{- if or .Values.env $secretEnv }}
           env:
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}
               value: {{ $value | quote }}
             {{- end }}
-            {{- range .Values.secretEnv }}
+            {{- range $secretEnv }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef:
                   name: {{ required "existingSecret is required when secretEnv is set" $.Values.existingSecret | quote }}
                   key: {{ . }}
+                  {{- if has . $.Values.optionalSecretEnv }}
+                  optional: true
+                  {{- end }}
             {{- end }}
           {{- end }}
           {{- if .Values.persistence.enabled }}

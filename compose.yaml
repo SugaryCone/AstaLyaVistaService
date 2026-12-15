@@ -43,5 +43,27 @@ services:
     restart: on-failure
     init: true
 
+  database-api-check:
+    profiles: ["tools"]
+    build:
+      context: ./database-api
+      target: checks
+    environment:
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
+    init: true
+
+  client:
+    build:
+      context: ./client
+    depends_on:
+      database-api:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CLIENT_API_URL: ${CLIENT_API_URL:-http://database-api:${API_PORT:-8000}}
+      CLIENT_BOT_TOKEN: ${CLIENT_BOT_TOKEN}
+      CLIENT_BOT_PROXY: ${CLIENT_BOT_PROXY-${https_proxy-${http_proxy}}}
+
 volumes:
   postgres_data:

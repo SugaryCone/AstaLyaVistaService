@@ -53,13 +53,13 @@ jobs:
         run: |
           bash -n scripts/deploy-helm.sh
           bash -n database/migrate.sh
-          for component in database database-api; do
+          for component in database database-api client; do
             helm lint --strict deploy/helm/service -f "deploy/helm/values/$component.yaml"
             helm template "$component" deploy/helm/service \
               -f "deploy/helm/values/$component.yaml" > "$RUNNER_TEMP/$component.yaml"
           done
 
-      - name: Build API and PostgreSQL images
+      - name: Build API, PostgreSQL and client images
         run: |
           docker build --tag database-api:ci --tag astalavista-ci-database-api \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -69,11 +69,15 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             database
+          docker build --tag client:ci \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            client
 
       - name: Start API with PostgreSQL and check /health
         id: smoke
         run: |
-          docker compose --project-name astalavista-ci up --detach --no-build
+          docker compose --project-name astalavista-ci up --detach --no-build database-api
           curl --fail --silent --show-error --max-time 5 \
             --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 \
             http://127.0.0.1:8000/health > "$RUNNER_TEMP/health.json"
@@ -84,6 +88,22 @@ jobs:
           with open(sys.argv[1], encoding="utf-8") as response:
               health = json.load(response)
           assert health == {"status": "ok", "storage": "postgresql"}, health
+          PY
+
+      - name: Check client imports and API compatibility
+        run: |
+          docker run --rm -i --network astalavista-ci_default \
+            -e CLIENT_API_URL=http://database-api:8000 client:ci python - <<'PY'
+          import asyncio
+          import main
+
+          async def check():
+              try:
+                  await main.api.get_stages()
+              finally:
+                  await main.api.close_api_session()
+
+          asyncio.run(check())
           PY
 
       - name: Test the built API over HTTP
@@ -99,7 +119,7 @@ jobs:
         if: failure()
         run: |
           docker compose --file compose.test.yaml --project-name astalavista-ci-tests logs --no-color --tail 100
-          docker compose --project-name astalavista-ci logs --no-color --tail 100
+          docker compose --project-name astalavista-ci logs --no-color --tail 100 database migrations database-api
 
       - name: Remove test containers
         if: always()
@@ -126,7 +146,7 @@ jobs:
 
       - name: Save the tested images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker image save database-api:ci database:ci | gzip > "$RUNNER_TEMP/service-images.tar.gz"
+        run: docker image save database-api:ci database:ci client:ci | gzip > "$RUNNER_TEMP/service-images.tar.gz"
 
       - name: Pass the images to the publish job
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -150,6 +170,7 @@ jobs:
     outputs:
       image: ${{ steps.push.outputs.database_api_image }}
       database_image: ${{ steps.push.outputs.database_image }}
+      client_image: ${{ steps.push.outputs.client_image }}
     steps:
       - name: Require protection on main
         if: ${{ !github.ref_protected }}
@@ -169,7 +190,7 @@ jobs:
         run: |
           docker image load --input "$RUNNER_TEMP/service-images.tar.gz"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for component in database-api database; do
+          for component in database-api database client; do
             image="ghcr.io/${GITHUB_REPOSITORY,,}/$component"
             tag="$image:sha-$GITHUB_SHA"
             docker image tag "$component:ci" "$tag"
@@ -184,11 +205,12 @@ jobs:
     name: Deploy to Minikube with Helm
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: production
     env:
       IMAGE: ${{ needs.publish.outputs.image }}
       DATABASE_IMAGE: ${{ needs.publish.outputs.database_image }}
+      CLIENT_IMAGE: ${{ needs.publish.outputs.client_image }}
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -215,8 +237,9 @@ jobs:
         if: steps.revision.outputs.current == 'true'
         run: |
           : "${DEPLOY_HOST:?Set DEPLOY_HOST}" "${DEPLOY_USER:?Set DEPLOY_USER}"
-          [[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
-          [[ "$DATABASE_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+          for image in "$IMAGE" "$DATABASE_IMAGE" "$CLIENT_IMAGE"; do
+            [[ "$image" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+          done
           if [[ -n "$IMAGE_PULL_SECRET" && ! "$IMAGE_PULL_SECRET" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
             echo '::error::DEPLOY_IMAGE_PULL_SECRET must be a Kubernetes Secret name.'
             exit 1
@@ -258,6 +281,10 @@ jobs:
       - name: Deploy API over SSH
         if: steps.revision.outputs.current == 'true'
         run: bash scripts/deploy-helm.sh database-api "$IMAGE"
+
+      - name: Deploy Telegram client over SSH
+        if: steps.revision.outputs.current == 'true'
+        run: bash scripts/deploy-helm.sh client "$CLIENT_IMAGE"
 
       - name: Remove SSH credentials
         if: always()

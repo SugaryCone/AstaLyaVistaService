@@ -1,15 +1,16 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from psycopg.errors import UniqueViolation
-from sqlalchemy import create_engine
+from sqlalchemy import and_, create_engine, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session
 from models import (
     Employee, EmployeeCreate, EmployeeRead, EmployeeUpdate, Project, ProjectCreate, ProjectUpdate,
-    TaskCreate, TaskRecord, TaskStatus, TaskType,
+    Stage, TaskCreate, TaskRecord, TaskStatus, TaskType,
 )
-from db_models import TaskDB, ProjectDB, EmployeeDB, task_links
+from db_models import TaskDB, ProjectDB, EmployeeDB, StageDB, task_links
 from storage import ProjectCodeInUse, TelegramIdInUse
 
 # IDs of the read-only dictionaries seeded by 01.sql.
@@ -53,9 +54,15 @@ class PostgresTaskRepository:
             db = self._session.get()
             db.query(TaskDB).limit(0).all()
             db.query(task_links).limit(0).all()
+            db.query(StageDB).limit(0).all()
 
     def close(self) -> None:
         self.engine.dispose()
+
+    def list_stages(self) -> list[Stage]:
+        with self.transaction():
+            stages = self._session.get().query(StageDB).order_by(StageDB.id).all()
+            return [Stage(id=str(stage.id), name=stage.name) for stage in stages]
 
     def list_projects(self) -> list[Project]:
         with self.transaction():
@@ -120,6 +127,14 @@ class PostgresTaskRepository:
             employee = db.query(EmployeeDB).filter_by(telegram_user_id=telegram_user_id).one_or_none()
             return self._read_employee(employee) if employee is not None else None
 
+    def get_employee(self, employee_id: str) -> EmployeeRead | None:
+        identifier = _database_id(employee_id)
+        if identifier is None:
+            return None
+        with self.transaction():
+            employee = self._session.get().get(EmployeeDB, identifier)
+            return self._read_employee(employee) if employee is not None else None
+
     def update_employee(self, employee_id: str, payload: EmployeeUpdate) -> EmployeeRead | None:
         identifier = _database_id(employee_id)
         if identifier is None:
@@ -155,6 +170,7 @@ class PostgresTaskRepository:
             id=str(task_db.id),
             number=task_db.number,
             project_id=str(task_db.project_id),
+            stage_id=str(task_db.stage_id) if task_db.stage_id is not None else None,
             assignee_id=str(task_db.employee_id) if task_db.employee_id is not None else None,
             description=task_db.description,
             status=TaskStatus(status_str),
@@ -164,10 +180,32 @@ class PostgresTaskRepository:
             spent_minutes=task_db.spent_minutes
         )
 
-    def list_tasks(self) -> list[TaskRecord]:
+    def list_tasks(
+        self, *, assignee_id: str | None = None, project_id: str | None = None,
+        stage_id: str | None = None,
+        status: TaskStatus | None = None, overdue: bool | None = None, open_only: bool = False,
+        today: date | None = None,
+    ) -> list[TaskRecord]:
         with self.transaction():
             db = self._session.get()
-            tasks = db.query(TaskDB).order_by(TaskDB.id).all()
+            query = db.query(TaskDB)
+            for value, column in (
+                (project_id, TaskDB.project_id), (assignee_id, TaskDB.employee_id), (stage_id, TaskDB.stage_id),
+            ):
+                if value is not None:
+                    identifier = _database_id(value)
+                    if identifier is None:
+                        return []
+                    query = query.filter(column == identifier)
+            if status is not None:
+                query = query.filter(TaskDB.state_id == TASK_STATUSES[status])
+            is_open = TaskDB.state_id != TASK_STATUSES[TaskStatus.CLOSED]
+            if open_only:
+                query = query.filter(is_open)
+            if overdue is not None:
+                is_overdue = and_(is_open, TaskDB.deadline_at.is_not(None), TaskDB.deadline_at < (today or date.today()))
+                query = query.filter(is_overdue if overdue else ~is_overdue)
+            tasks = query.order_by(TaskDB.id).all()
             return [self._map_to_task_record(t, db) for t in tasks]
 
     def get_task(self, task_id: str, *, for_update: bool = False) -> TaskRecord | None:
@@ -197,9 +235,11 @@ class PostgresTaskRepository:
             # We need to map the string status/type back to IDs
             state_id = TASK_STATUSES[task.status]
             type_id = TASK_TYPES[task.type]
+            stage_id = int(task.stage_id) if task.stage_id is not None else None
 
             if existing:
                 existing.project_id = int(task.project_id)
+                existing.stage_id = stage_id
                 existing.employee_id = int(task.assignee_id) if task.assignee_id is not None else None
                 existing.description = task.description
                 existing.state_id = state_id
@@ -218,6 +258,7 @@ class PostgresTaskRepository:
             else:
                 new_task = TaskDB(
                     project_id=int(task.project_id),
+                    stage_id=stage_id,
                     employee_id=int(task.assignee_id) if task.assignee_id is not None else None,
                     description=task.description,
                     state_id=state_id,
@@ -241,11 +282,10 @@ class PostgresTaskRepository:
             db.refresh(saved_task)
             return self._map_to_task_record(saved_task, db)
 
-    def delete_task(self, task_id: str) -> None:
+    def delete_task(self, task_id: str) -> bool:
+        identifier = _database_id(task_id)
+        if identifier is None:
+            return False
+        statement = delete(TaskDB).where(TaskDB.id == identifier).returning(TaskDB.id)
         with self.transaction():
-            db = self._session.get()
-            task = db.query(TaskDB).filter(TaskDB.id == int(task_id)).first()
-            if task:
-                db.delete(task)
-                db.flush()
-                db.expire_all()
+            return self._session.get().execute(statement).scalar_one_or_none() is not None

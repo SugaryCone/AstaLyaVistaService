@@ -1,0 +1,35 @@
+containerName: client
+image:
+  reference: client:local
+
+# Telegram long polling only needs outbound connections.
+service:
+  enabled: false
+
+env:
+  CLIENT_API_URL: http://database-api:8000
+existingSecret: client-credentials
+secretEnv: [CLIENT_BOT_TOKEN]
+optionalSecretEnv: [CLIENT_BOT_PROXY]
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+probes:
+  startupProbe:
+    exec:
+      command: [test, -f, /tmp/client-ready]
+    periodSeconds: 2
+    failureThreshold: 45
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
