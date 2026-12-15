@@ -28,6 +28,7 @@ pager = Pager(
 class TaskFilter:
     assignee_id: str | None = None
     project_id: str | None = None
+    stage_id: str | None = None
     status: str | None = None
     open_only: bool = False
     overdue: bool | None = None
@@ -45,6 +46,7 @@ class TaskFilter:
         return any([
             self.assignee_id is not None,
             self.project_id is not None,
+            self.stage_id is not None,
             self.status is not None,
             self.open_only,
             self.overdue is True,
@@ -54,6 +56,7 @@ class TaskFilter:
         return {
             "assignee_id": self.assignee_id,
             "project_id": self.project_id,
+            "stage_id": self.stage_id,
             "status": self.status,
             "open_only": self.open_only,
             "overdue": self.overdue,
@@ -72,15 +75,22 @@ async def _overview(
     selected_ids: set[str] | None = None,
     exclude_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    tasks = await api.get_tasks(**flt.to_api_params())
+    groups = await api.get_tasks(**flt.to_api_params())
     selected = selected_ids or set()
     excluded = exclude_ids or set()
 
-    visible_tasks = [t for t in tasks if t.id not in excluded]
     content = []
-    for task in visible_tasks:
-        prefix = "* " if (select_mode and task.id in selected) else ""
-        content.append(Pager.Entry(id=task.id, content=f"{prefix}[{task.id}] {task.description}"))
+    total_visible = 0
+    for group in groups:
+        for task in group.tasks:
+            if task.id in excluded:
+                continue
+            total_visible += 1
+            prefix = "* " if (select_mode and task.id in selected) else ""
+            stage_tag = f"[{group.stage_name}] " if group.stage_id else ""
+            content.append(
+                Pager.Entry(id=task.id, content=f"{prefix}[{task.id}] {stage_tag}{task.description}")
+            )
 
     builder = InlineKeyboardBuilder()
     filter_label = "Фильтрация *" if flt.is_active() else "Фильтрация"
@@ -93,7 +103,7 @@ async def _overview(
         header = f"Выберите связанные задачи (выбрано: {len(selected)}):"
     else:
         builder.button(text=filter_label, callback_data="tasks:filter")
-        header = f"Всего задач: {len(visible_tasks)}"
+        header = f"Всего задач: {total_visible}"
 
     if content:
         pager.render(builder, content)
@@ -125,6 +135,13 @@ async def _build_filter_view(flt: TaskFilter, bot: Bot) -> dict[str, Any]:
             else:
                 raise
 
+    if flt.stage_id is None:
+        stage_display: Any = fmt.Italic("Любая")
+    else:
+        stages = await api.get_stages()
+        matched = next((s for s in stages if s.id == flt.stage_id), None)
+        stage_display = matched.name if matched else fmt.Italic("Не найдена")
+
     status_display: Any = (
         TASK_STATUS_STR[TaskStatus(flt.status)] if flt.status else fmt.Italic("Любой")
     )
@@ -133,6 +150,7 @@ async def _build_filter_view(flt: TaskFilter, bot: Bot) -> dict[str, Any]:
         fmt.Bold("Настройки фильтрации задач:"),
         fmt.as_key_value("Исполнитель", assignee_display),
         fmt.as_key_value("Проект", project_display),
+        fmt.as_key_value("Стадия", stage_display),
         fmt.as_key_value("Статус", status_display),
         fmt.as_key_value("Только открытые", "да" if flt.open_only else "нет"),
         fmt.as_key_value("Только просроченные", "да" if flt.overdue else "нет"),
@@ -144,6 +162,7 @@ async def _build_filter_view(flt: TaskFilter, bot: Bot) -> dict[str, Any]:
     if flt.assignee_id is not None:
         builder.button(text="Сбросить исполнителя", callback_data="tasks:filter:clear_assignee")
     builder.button(text="Проект", callback_data="tasks:filter:project")
+    builder.button(text="Стадия", callback_data="tasks:filter:stage")
     if flt.project_id is not None:
         builder.button(text="Сбросить проект", callback_data="tasks:filter:clear_project")
     builder.button(text="Статус", callback_data="tasks:filter:status")
@@ -268,6 +287,33 @@ async def _callback_filter_set_status(callback: CallbackQuery, state: FSMContext
     raw = callback.data.split(":", 3)[3]
     flt = await _get_filter(state)
     flt.status = raw if raw else None
+    await _save_filter(state, flt)
+    await state.set_state(Tasks.filter)
+    await _callback_filter_overview(callback, state, bot)
+
+@router.callback_query(Tasks.filter, F.data == "tasks:filter:stage")
+async def _callback_filter_stage(callback: CallbackQuery, state: FSMContext) -> None:
+    stages = await api.get_stages()
+    await state.set_state(Tasks.filter_stage)
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Любая (сбросить)", callback_data="tasks:filter:set_stage:")
+    for st in stages:
+        builder.button(text=st.name, callback_data=f"tasks:filter:set_stage:{st.id}")
+    builder.button(text="Назад", callback_data="tasks:filter:stage_back")
+    builder.adjust(1)
+    await callback.message.edit_text("Выберите стадию для фильтрации:", reply_markup=builder.as_markup())
+    await callback.answer()
+
+@router.callback_query(Tasks.filter_stage, F.data == "tasks:filter:stage_back")
+async def _callback_filter_stage_back(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await state.set_state(Tasks.filter)
+    await _callback_filter_overview(callback, state, bot)
+
+@router.callback_query(Tasks.filter_stage, F.data.startswith("tasks:filter:set_stage:"))
+async def _callback_filter_set_stage(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    raw = callback.data.split(":", 3)[3]
+    flt = await _get_filter(state)
+    flt.stage_id = raw if raw else None
     await _save_filter(state, flt)
     await state.set_state(Tasks.filter)
     await _callback_filter_overview(callback, state, bot)
