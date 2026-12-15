@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release=${1:?Pass database or database-api}
+release=${1:?Pass database, database-api or client}
 image_reference=${2:?Pass the image reference}
 case "$release" in
-  database|database-api) ;;
+  database|database-api|client) ;;
   *) echo "Unsupported release: $release" >&2; exit 1 ;;
 esac
 
@@ -18,7 +18,7 @@ release=$1
 # Database changes cannot be undone by Helm rollback.
 case "$release" in
   database) helm_options=(--wait --timeout 6m) ;;
-  database-api) helm_options=(--atomic --timeout 4m) ;;
+  database-api|client) helm_options=(--atomic --timeout 4m) ;;
   *) echo "Unsupported release: $release" >&2; exit 1 ;;
 esac
 

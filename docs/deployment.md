@@ -1,11 +1,11 @@
 # Развёртывание через Helm
 
-Инструкция по подготовке сервера, настройке CI и первому запуску приложения с PostgreSQL.
+Инструкция по подготовке сервера, настройке CI и запуску PostgreSQL, API и Telegram-бота.
 Команды для сервера выполняются в Bash на Ubuntu; на Windows для локальных команд подойдёт Git Bash.
 Адрес сервера, SSH-порт и учётную запись замените своими.
 
 Имена профиля Minikube, Kubernetes-контекста и namespace должны совпадать с настройками
-деплоя. В текущем workflow это `astalavista`; релизы называются `database` и `database-api`.
+деплоя. В текущем workflow это `astalavista`, релизы называются `database`, `database-api` и `client`.
 
 ## 1. Подготовьте сервер
 
@@ -47,7 +47,8 @@ persistence:
 ```
 
 Без этого файла используются значения чарта и StorageClass по умолчанию.
-Для API аналогичный файл — `~/.config/astalavista/database-api-values.yaml`.
+Для API и бота аналогичные файлы — `~/.config/astalavista/database-api-values.yaml`
+и `~/.config/astalavista/client-values.yaml`.
 
 ## 2. Подготовьте SSH-доступ для CI
 
@@ -99,7 +100,7 @@ SSH-порт сервера должен быть доступен для под
 
 Для публичных образов этот шаг не нужен.
 Для приватных образов GHCR создайте GitHub Personal Access Token (classic)
-с правом `read:packages` у пользователя, которому доступны оба образа.
+с правом `read:packages` у пользователя, которому доступны образы `database`, `database-api` и `client`.
 [Доступ к GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 На сервере под `deploy` создайте Secret доступа:
@@ -136,12 +137,14 @@ unset ghcr_user ghcr_token
 
 Все перечисленные настройки читаются из `secrets.*`.
 `GITHUB_TOKEN` для публикации образов GitHub выдаёт автоматически; создавать его вручную не нужно.
-Пароль БД и URL подключения в GitHub добавлять не нужно.
+Пароль БД, URL подключения, токен бота и адрес прокси в GitHub добавлять не нужно.
 
 Включите защиту ветки `main`: workflow требует её перед публикацией образов.
 Порядок работы с ветками определяется правилами проекта.
 
 ## 5. Выполните первый запуск
+
+### 5.1. Учётные данные БД
 
 **До первого деплоя создайте Secret БД на сервере под `deploy`.**
 Helm использует готовый `database-credentials` в namespace `astalavista`.
@@ -174,11 +177,65 @@ PostgreSQL читает `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`,
 Для БД с существующими данными нужен её действующий пароль: создание Secret
 с новым паролем не меняет пароль в самой БД.
 
+### 5.2. Токен Telegram-бота
+
+**До первого деплоя клиента** получите токен в [@BotFather](https://t.me/BotFather).
+Для нового бота используйте `/newbot`, для существующего — `/mybots` → выберите бота → **API Token**.
+Остановите другие экземпляры бота с этим токеном, включая локальный клиент в Docker Compose.
+
+**Как понять, нужен ли прокси.** На сервере под `deploy` проверьте прямой доступ
+к Telegram из кластера. Команда запускает временный Pod, который отправляет
+HTTPS-запрос без токена и прокси. Она работает и до установки API.
+
+```bash
+minikube -p astalavista kubectl -- -n astalavista run telegram-check \
+  --image=python:3.13-slim --restart=Never --rm -i --command -- python -c '
+import http.client
+connection = http.client.HTTPSConnection("api.telegram.org", timeout=10)
+connection.request("GET", "/")
+print("Telegram HTTP", connection.getresponse().status)
+'
+```
+
+При ответе `Telegram HTTP 200` или `Telegram HTTP 302` оставьте прокси пустым.
+Если запрос завершается по таймауту, проверьте DNS и исходящий доступ из кластера
+по HTTPS. Ошибка скачивания образа означает, что проверка ещё не запускалась.
+При блокировке прямого доступа укажите URL доступного из кластера HTTP- или
+SOCKS-прокси, например `socks5://proxy.example.org:1080`.
+
+**Создайте Kubernetes Secret `client-credentials` один раз.** На том же сервере
+выполните блок целиком. Введите токен по запросу и нажмите Enter на вопросе
+о прокси, если подключаетесь напрямую.
+
+```bash
+{
+  read -rsp 'Токен от BotFather: ' bot_token
+  printf '\n'
+  read -rsp 'URL прокси или Enter: ' bot_proxy
+  printf '\n'
+  minikube -p astalavista kubectl -- -n astalavista create secret generic client-credentials \
+    --from-literal=CLIENT_BOT_TOKEN="${bot_token:?Нужен токен от BotFather}" \
+    --from-literal=CLIENT_BOT_PROXY="$bot_proxy"
+  unset bot_token bot_proxy
+}
+```
+
+Чарт читает обязательный ключ `CLIENT_BOT_TOKEN` и необязательный `CLIENT_BOT_PROXY`
+из этого Secret. Пустое значение прокси означает прямое подключение.
+Адрес API `CLIENT_API_URL=http://database-api:8000` уже задан в values клиента.
+После замены токена или прокси в Secret перезапустите клиент, чтобы он прочитал новые значения.
+
+```bash
+minikube -p astalavista kubectl -- -n astalavista rollout restart deployment/client
+```
+
+### 5.3. Деплой и проверка
+
 Закончите настройку сервера и Secrets до первого слияния в `main`.
 После слияния workflow автоматически выполнит проверки, опубликует образы,
 установит PostgreSQL, дождётся его готовности, отдельным шагом применит миграции
-и затем установит API. При ошибке миграции шаг API не запускается.
-Результат смотрите в GitHub Actions.
+и обновит API. Когда API станет доступен, workflow установит клиент.
+При ошибке миграций или обновления API деплой клиента не запускается.
 
 На сервере под `deploy` посмотрите состояние релизов:
 
@@ -187,7 +244,15 @@ helm list --kube-context astalavista -n astalavista
 minikube -p astalavista kubectl -- -n astalavista get pods,svc,pvc
 ```
 
-Ожидаются релизы `deployed`, готовые Pod БД и API и PVC в состоянии `Bound`.
+Ожидаются три релиза со статусом `deployed`, готовые Pod БД, API и клиента
+и PVC в состоянии `Bound`. Бот сам запрашивает обновления у Telegram, отдельный
+Service и входящий порт ему не нужны. Для проверки отправьте боту `/start`.
+Логи клиента доступны на сервере.
+
+```bash
+minikube -p astalavista kubectl -- -n astalavista logs deployment/client --tail=50
+```
+
 Для проверки API запустите:
 
 ```bash
@@ -238,6 +303,23 @@ helm upgrade --install database-api deploy/helm/service \
   --set-string image.pullSecret=ghcr-pull \
   --atomic --timeout 4m
 ```
+
+Когда API готов и Secret из шага 5.2 создан, разверните клиента.
+Этот блок можно выполнить отдельно для обновления только бота.
+
+```bash
+read -rp 'Образ клиента: ' CLIENT_IMAGE
+helm upgrade --install client deploy/helm/service \
+  --kube-context astalavista --namespace astalavista \
+  -f deploy/helm/values/client.yaml \
+  --set-string "image.reference=$CLIENT_IMAGE" \
+  --set-string image.pullSecret=ghcr-pull \
+  --atomic --timeout 4m
+```
+
+Для одного токена оставьте одну реплику и стратегию `Recreate`.
+При старте бот загружает `/openapi.json` из API и проходит авторизацию в Telegram.
+Helm ждёт успешного старта и при сбое откатывает обновление клиента.
 
 Для публичных образов уберите параметр `image.pullSecret`.
 Если создали серверные values-файлы из раздела 1, подключите соответствующий
