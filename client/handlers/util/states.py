@@ -16,6 +16,7 @@ class Tasks(StatesGroup):
     select = State()
     filter = State()
     filter_status = State()
+    filter_stage = State()
 
 class Task(StatesGroup):
     overview = State()
@@ -25,6 +26,7 @@ class NewTask(StatesGroup):
     overview = State()
     edit_type = State()
     edit_status = State()
+    edit_stage = State()
     edit_description = State()
     edit_due_date = State()
     edit_spent_minutes = State()

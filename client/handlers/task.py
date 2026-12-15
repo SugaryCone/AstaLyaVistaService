@@ -41,6 +41,13 @@ async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
         else:
             raise
 
+    if task.stage_id is None:
+        stage_name: Any = fmt.Italic("Не указана")
+    else:
+        stages = await api.get_stages()
+        matched_stage = next((s for s in stages if s.id == task.stage_id), None)
+        stage_name = matched_stage.name if matched_stage else fmt.Italic("Не найдена")
+
     if task.assignee_id is None:
         employee_name: Any = fmt.Italic("Не установлен")
     else:
@@ -58,6 +65,7 @@ async def format_info(task: TaskRead, bot: Bot) -> fmt.Text:
         fmt.as_key_value("Статус", TASK_STATUS_STR[task.status]),
         fmt.as_key_value("Тип", TASK_TYPE_STR[task.type]),
         fmt.as_key_value("Проект", project_name),
+        fmt.as_key_value("Стадия", stage_name),
         fmt.as_key_value("Исполнитель", employee_name),
         fmt.as_key_value("Описание", task.description),
         fmt.as_key_value("Открыта", "да" if task.is_open else "нет"),

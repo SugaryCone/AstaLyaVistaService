@@ -26,6 +26,7 @@ class TaskDraft:
     type: str = TaskType.task
     status: str = TaskStatus.registered
     project_id: str | None = None
+    stage_id: str | None = None
     assignee_id: str | None = None
     description: str | None = None
     due_date: str | None = field(default_factory=lambda: date.today().isoformat())
@@ -54,6 +55,7 @@ class TaskDraft:
             type=TaskType(self.type),
             status=TaskStatus(self.status),
             project_id=self.project_id,
+            stage_id=self.stage_id,
             assignee_id=self.assignee_id,
             description=self.description,
             due_date=self.due_date,
@@ -102,11 +104,19 @@ async def _build_overview(draft: TaskDraft, bot: Bot) -> dict[str, Any]:
             else:
                 raise
 
+    if draft.stage_id is None:
+        stage_display: Any = fmt.Italic("Не указана")
+    else:
+        stages = await api.get_stages()
+        matched_stage = next((s for s in stages if s.id == draft.stage_id), None)
+        stage_display = matched_stage.name if matched_stage else fmt.Italic("Стадия не найдена")
+
     text = fmt.as_list(
         fmt.Bold("Создание новой задачи. Текущие поля:"),
         fmt.as_key_value("Тип", TASK_TYPE_STR[TaskType(draft.type)]),
         fmt.as_key_value("Статус", TASK_STATUS_STR[TaskStatus(draft.status)]),
         fmt.as_key_value("Проект", project_display),
+        fmt.as_key_value("Стадия", stage_display),
         fmt.as_key_value("Исполнитель", assignee_display),
         fmt.as_key_value("Описание", draft.description or fmt.Italic("Не заполнено (обязательно)")),
         fmt.as_key_value("Выполнить до", draft.due_date or fmt.Italic("Не указано")),
@@ -121,6 +131,7 @@ async def _build_overview(draft: TaskDraft, bot: Bot) -> dict[str, Any]:
     builder.button(text="Тип", callback_data="newtask:edit:type")
     builder.button(text="Статус", callback_data="newtask:edit:status")
     builder.button(text="Проект", callback_data="newtask:edit:project")
+    builder.button(text="Стадия", callback_data="newtask:edit:stage")
     builder.button(text="Исполнитель", callback_data="newtask:edit:assignee")
     if draft.assignee_id is not None:
         builder.button(text="Сбросить исполнителя", callback_data="newtask:clear:assignee")
@@ -172,6 +183,7 @@ async def command(message: Message, state: FSMContext, bot: Bot) -> None:
     StateFilter(
         NewTask.edit_type,
         NewTask.edit_status,
+        NewTask.edit_stage,
         NewTask.edit_description,
         NewTask.edit_due_date,
         NewTask.edit_spent_minutes,
@@ -230,6 +242,30 @@ async def _callback_set_status(callback: CallbackQuery, state: FSMContext, bot: 
     await state.set_state(NewTask.overview)
     await _callback_overview(callback, state, bot)
 
+
+# --- Edit Stage
+
+@router.callback_query(NewTask.overview, F.data == "newtask:edit:stage")
+async def _callback_edit_stage(callback: CallbackQuery, state: FSMContext) -> None:
+    stages = await api.get_stages()
+    await state.set_state(NewTask.edit_stage)
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Без стадии", callback_data="newtask:set_stage:")
+    for st in stages:
+        builder.button(text=st.name, callback_data=f"newtask:set_stage:{st.id}")
+    builder.button(text="Назад", callback_data="newtask:back")
+    builder.adjust(1)
+    await callback.message.edit_text("Выберите стадию задачи:", reply_markup=builder.as_markup())
+    await callback.answer()
+
+@router.callback_query(NewTask.edit_stage, F.data.startswith("newtask:set_stage:"))
+async def _callback_set_stage(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    raw = callback.data.split(":", 2)[2]
+    draft = await _get_draft(state)
+    draft.stage_id = raw if raw else None
+    await _save_draft(state, draft)
+    await state.set_state(NewTask.overview)
+    await _callback_overview(callback, state, bot)
 
 # --- Select Project / Assignee / Linked tasks via external contexts ---
 

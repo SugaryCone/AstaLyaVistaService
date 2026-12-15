@@ -138,9 +138,13 @@ def handle_api_errors(fn):
 
 
 @handle_api_errors
-async def get_tasks(**filters: Any) -> list[TaskRead]:
+async def get_stages() -> list[Stage]:
+    return await _DBAPIManager.api._.stages.list_stages()
+
+@handle_api_errors
+async def get_tasks(**filters: Any) -> list[TaskStageGroup]:
     params = {k: v for k, v in filters.items() if v is not None}
-    return await _DBAPIManager.api._.tasks.list_tasks(parameters=params)
+    return await _DBAPIManager.api._.tasks.group_tasks_by_stage(parameters=params)
 
 @handle_api_errors
 async def get_task(task_id: str) -> TaskRead:
