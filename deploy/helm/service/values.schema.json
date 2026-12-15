@@ -23,6 +23,7 @@
     "service": {
       "type": "object",
       "properties": {
+        "enabled": {"type": "boolean"},
         "portName": {"type": "string", "minLength": 1},
         "port": {"type": "integer", "minimum": 1, "maximum": 65535},
         "containerPort": {"type": "integer", "minimum": 1, "maximum": 65535}
@@ -30,6 +31,7 @@
     },
     "env": {"type": "object", "additionalProperties": {"type": "string"}},
     "secretEnv": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "optionalSecretEnv": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
     "existingSecret": {"type": "string"},
     "terminationGracePeriodSeconds": {"type": ["integer", "null"], "minimum": 0},
     "probes": {
@@ -57,13 +59,17 @@
       "then": {
         "properties": {
           "workload": {"properties": {"replicas": {"const": 1}}},
+          "service": {"properties": {"enabled": {"const": true}}},
           "persistence": {"properties": {"enabled": {"const": true}}}
         }
       },
       "else": {"properties": {"persistence": {"properties": {"enabled": {"const": false}}}}}
     },
     {
-      "if": {"properties": {"secretEnv": {"minItems": 1}}},
+      "if": {"anyOf": [
+        {"properties": {"secretEnv": {"minItems": 1}}},
+        {"properties": {"optionalSecretEnv": {"minItems": 1}}}
+      ]},
       "then": {"properties": {"existingSecret": {"minLength": 1}}}
     }
   ]

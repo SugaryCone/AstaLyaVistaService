@@ -1,6 +1,8 @@
 import sys
 import asyncio
 from os import getenv
+from pathlib import Path
+from tempfile import gettempdir
 from typing import Any, Optional
 
 from loguru import logger
@@ -43,14 +45,26 @@ class CustomMemoryStorage(MemoryStorage):
         return state
 
 
+ready_file = Path(gettempdir()) / "client-ready"
+
+
+async def on_startup(bot: Bot) -> None:
+    # Confirm Telegram accepts the token before Helm considers the Pod ready.
+    await bot.me()
+    ready_file.touch()
+    logger.info("Polling started")
+
+
 async def on_shutdown() -> None:
+    ready_file.unlink(missing_ok=True)
     await api.close_api_session()
 
 
 async def main() -> None:
+    ready_file.unlink(missing_ok=True)
     proxy = getenv("CLIENT_BOT_PROXY")
     if proxy:
-        logger.info(f"Proxy is used: {proxy}")
+        logger.info("Using Telegram proxy")
 
     token = getenv("CLIENT_BOT_TOKEN")
     if not token:
@@ -62,6 +76,7 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=CustomMemoryStorage())
+    dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)
     dp.update.middleware(UserScopeMiddleware())
     dp.include_routers(
@@ -76,7 +91,6 @@ async def main() -> None:
         employee.router
     )
 
-    logger.info("Polling started")
     await dp.start_polling(bot)
 
 

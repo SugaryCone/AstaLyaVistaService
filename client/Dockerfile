@@ -1,6 +1,6 @@
-FROM python:3.13-slim as base
+FROM python:3.13-slim AS base
 
-RUN useradd --create-home client
+RUN useradd --create-home --uid 10001 client
 USER client
 WORKDIR /client
 COPY requirements.txt .
