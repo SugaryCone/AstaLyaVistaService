@@ -36,8 +36,5 @@ helm upgrade --install "$release" "$bundle"/service-*.tgz \
 DEPLOY
 )
 printf -v remote_command 'bash -c %q -- %q %q %q' \
-  "$remote_script" "$release" "$image_reference" "$IMAGE_PULL_SECRET"
-ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/deploy-known-hosts" \
-  -i "$RUNNER_TEMP/deploy-key" -p "$DEPLOY_PORT" -l "$DEPLOY_USER" \
-  -- "$DEPLOY_HOST" "$remote_command" < "$RUNNER_TEMP/helm-bundle.tgz"
+  "$remote_script" "$release" "$image_reference" "${DEPLOY_IMAGE_PULL_SECRET:-}"
+bash "$(dirname "$0")/deploy-ssh.sh" "$remote_command" < "$RUNNER_TEMP/helm-bundle.tgz"
