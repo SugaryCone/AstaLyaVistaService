@@ -113,7 +113,7 @@ docker compose up -d --build database-api
 Общий чарт [deploy/helm/service](deploy/helm/service) разворачивает три релиза
 по [файлам параметров](deploy/helm/values). PostgreSQL 17 использует StatefulSet
 с томом 10 GiB, API и [Telegram-бот](client/README.md) — отдельные Deployment.
-CI/CD публикует три образа в GHCR, обновляет БД, применяет миграции, ждёт готовности
+CI/CD публикует три образа в GHCR или GitLab Container Registry, обновляет БД, применяет миграции, ждёт готовности
 API и запускает бота.
 
 Перед первой установкой создайте Kubernetes Secrets `database-credentials`
@@ -213,14 +213,18 @@ git switch -c hotfix/health-check origin/main
 
 ### Когда запускаются проверки и развёртывание
 
-Поведение задано в [workflow API CI/CD](.github/workflows/ci-cd.yml).
+[GitHub Actions](.github/workflows/ci-cd.yml) и [GitLab CI/CD](.gitlab-ci.yml)
+вызывают [общие скрипты отдельных шагов](scripts/ci/). В GitLab правила PR
+применяются к merge request. Проверкам `API checks` соответствуют этапы
+`validate`, `test`, `build` и `smoke`, за ними на защищённой `main` идут
+`publish` и `deploy`.
 
 | Событие | Что выполняется |
 | --- | --- |
 | Push в `feature/*` без открытого PR | Workflow не запускается |
 | Открытие, обновление, повторное открытие или редактирование PR в `develop` или `main` | `API checks`, включая проверку допустимого имени исходной ветки |
 | Push в `develop`, `release/*` или `hotfix/*` | `API checks` |
-| Обновление `main` после слияния PR | `API checks` → `Publish images to GHCR` → `Deploy to Minikube with Helm` |
+| Обновление защищённой `main` после слияния PR | Проверки → публикация образов → деплой в Minikube через Helm |
 | Создание тега | Workflow не запускается |
 
 Если у `release/*` или `hotfix/*` открыт PR, новый push может запустить две проверки —
@@ -228,7 +232,7 @@ git switch -c hotfix/health-check origin/main
 
 `API checks` запускает автоматические тесты API на памяти и PostgreSQL 17,
 проверяет общий Helm-чарт для всех трёх компонентов через `helm lint` и `helm template`,
-собирает их образы и запускает временные API и PostgreSQL на машине GitHub Actions.
+собирает их образы и запускает временные API и PostgreSQL в Docker.
 До публикации образов CI проверяет `/health`. Контейнер клиента загружает схему
 OpenAPI, импортирует обработчики бота и запрашивает список стадий без обращения
 к Telegram. Отдельный HTTP-тест создаёт, изменяет, закрывает и удаляет задачу
@@ -237,16 +241,16 @@ JUnit и отчёт покрытия сохраняются в артефакт�
 В PR дополнительно проверяется направление слияния: в `main` разрешены
 `release/*` и `hotfix/*`, в `develop` — `feature/*`, `release/*` и `hotfix/*`.
 
-После успешной проверки коммита в `main` job `Publish images to GHCR` публикует
-проверенные образы `database`, `database-api` и `client` в GHCR
-с меткой `sha-<полный SHA коммита>`.
+После успешной проверки коммита в `main` GitHub публикует проверенные образы
+`database`, `database-api` и `client` в GHCR, а GitLab — в GitLab Container Registry.
+Каждый образ получает метку `sha-<полный SHA коммита>`.
 Публикация требует включённой защиты `main`.
 Если проверки или публикация завершились ошибкой, следующие этапы не выполняются.
 
-Job `Deploy to Minikube with Helm` автоматически выполняется после успешной
-публикации образов из `main`. Он использует настройки окружения
+Деплой автоматически запускается после успешной публикации образов из `main`.
+Он использует настройки окружения
 `production`, подключается к серверу по SSH и передаёт общий чарт с файлами values
-из того же коммита. Все три релиза устанавливаются через `scripts/deploy-helm.sh`
+из того же коммита. Все три релиза устанавливаются через `scripts/ci/deploy-helm.sh`
 в контексте и namespace `astalavista`.
 Образы выбираются по digest, то есть по точному идентификатору
 опубликованного содержимого. Если в `main` уже появился более новый коммит,
@@ -257,6 +261,6 @@ Helm проверяет готовность API по `/health`, а клиент
 релиза API или клиента. Данные PostgreSQL сохраняются в PVC при пересоздании Pod.
 БД автоматически не откатывается: Helm не отменяет изменения данных и схемы.
 
-Результаты и логи смотрите в **GitHub → Actions → API CI/CD**. Подготовка сервера,
+Результаты и логи смотрите в **GitHub → Actions → API CI/CD** или **GitLab → Build → Pipelines**. Подготовка сервера,
 SSH и всех необходимых секретов CI описана в
 [инструкции по развёртыванию](docs/deployment.md).

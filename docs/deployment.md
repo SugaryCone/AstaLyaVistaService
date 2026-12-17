@@ -75,7 +75,7 @@ chmod 700 ~/.ssh
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-Файл `ci-deploy` — приватный ключ для GitHub Secret `DEPLOY_SSH_KEY`.
+Файл `ci-deploy` — приватный ключ для `DEPLOY_SSH_KEY` в выбранной системе CI/CD.
 В репозиторий его добавлять не нужно.
 
 На рабочем компьютере получите ключ сервера. Вместо `<адрес-сервера>` укажите IP
@@ -94,7 +94,7 @@ sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 После совпадения сохраните содержимое `ci-known-hosts` в `DEPLOY_KNOWN_HOSTS`.
 Нужна полная строка ключа, а не только отпечаток `SHA256:...`.
-SSH-порт сервера должен быть доступен для подключений GitHub Actions.
+SSH-порт сервера должен быть доступен с Runner, выполняющего деплой.
 
 ## 3. Разрешите скачивание приватных образов
 
@@ -119,7 +119,12 @@ unset ghcr_user ghcr_token
 В настройке CI `DEPLOY_IMAGE_PULL_SECRET` укажите имя `ghcr-pull`.
 Сам токен нужен только Kubernetes для скачивания образов.
 
-## 4. Добавьте Secrets в GitHub
+## 4. Настройте CI/CD
+
+При зеркалировании репозитория выберите одну систему для деплоя в конкретный
+кластер. GitLab и GitHub запускают деплой независимо и не разделяют блокировку.
+
+### GitHub Actions
 
 В настройках репозитория создайте Environment `production` и разрешите деплой
 из ветки `main`. Для запуска без ручного подтверждения не включайте обязательных reviewers.
@@ -141,6 +146,35 @@ unset ghcr_user ghcr_token
 
 Включите защиту ветки `main`: workflow требует её перед публикацией образов.
 Порядок работы с ветками определяется правилами проекта.
+
+### GitLab CI/CD
+
+1. Включите Container Registry проекта и защитите ветку `main`. Для сборки и
+   тестов нужен изолированный Linux Runner с Docker executor и
+   [Docker-in-Docker по TLS](https://docs.gitlab.com/ci/docker/docker_in_docker/).
+   Для него нужны `privileged = true` и общий том `/certs/client` у задания
+   и сервиса Docker. Не используйте для этого сервер production.
+2. В **Settings → CI/CD → Variables** добавьте переменные из таблицы выше
+   с теми же именами. Установите флаг **Protected** и область `production`.
+   Для `DEPLOY_SSH_KEY` и `DEPLOY_KNOWN_HOSTS` выберите тип **File**.
+   Завершите содержимое обоих файлов переводом строки LF.
+3. Для приватного реестра создайте в проекте Deploy Token с правом
+   `read_registry`. В команде создания Kubernetes Secret из раздела 3
+   укажите адрес реестра GitLab с портом, если он используется, имя и токен
+   Deploy Token. Назовите Secret, например, `gitlab-pull` и укажите это имя
+   в `DEPLOY_IMAGE_PULL_SECRET`. Для публикации CI использует встроенные
+   [учётные данные задания](https://docs.gitlab.com/user/packages/container_registry/authenticate_with_container_registry/).
+4. Убедитесь, что [лимит артефактов](https://docs.gitlab.com/ci/jobs/job_artifacts/)
+   допускает передачу архивов с образами. Задание `smoke-tests` получает
+   образы из `api-tests` и `build-images`. После успешных проверок `publish`
+   загружает тот же архив сервисов и публикует образы под
+   `$CI_REGISTRY_IMAGE/<компонент>:sha-<SHA>`.
+
+При push в защищённую `main` задание `deploy` получает три ссылки с digest
+из отчёта `images.env`. Перед подключением к серверу оно проверяет, что
+коммит всё ещё последний в `main`. Последовательность обновления —
+PostgreSQL, миграции, API, Telegram-клиент. Группа ресурсов `production`
+исключает одновременные деплои внутри проекта GitLab.
 
 ## 5. Выполните первый запуск
 
@@ -267,7 +301,7 @@ curl -fsS http://127.0.0.1:8000/health
 
 Ожидаемый ответ — `{"status":"ok","storage":"postgresql"}`.
 Если CI запускался до завершения настройки и завершился ошибкой, исправьте настройки
-и выберите **Re-run all jobs** для текущего коммита `main`.
+и повторите задания для текущего коммита `main`.
 
 ## 6. Ручной деплой и обновление
 
