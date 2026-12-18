@@ -1,4 +1,5 @@
 from os import getenv
+import time
 from typing import Any, get_args
 from enum import StrEnum
 import functools
@@ -57,8 +58,17 @@ class _DBAPIManager:
         if not url:
             raise RuntimeError("CLIENT_API_URL is not set")
 
+        NUM_RETRIES = 5
         with httpx2.Client(timeout=10.0) as sync_client:
-            spec_text = sync_client.get(f"{url}/openapi.json").text
+            for attempt in range(1, NUM_RETRIES + 1):
+                try:
+                    spec_text = sync_client.get(f"{url}/openapi.json").text
+                    break
+                except:
+                    logger.error(f"Unable to connect to database API (attempt {attempt})")
+                time.sleep(3.0 * (attempt))
+            else:
+                raise RuntimeError(f"All attempts to get {url}/openapi.json failed")
 
         cls.api = OpenAPI.loads(
             url=url,
