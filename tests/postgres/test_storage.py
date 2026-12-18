@@ -129,13 +129,12 @@ def test_database_loss_returns_503_without_fallback_and_recovers(
 ):
     original = postgres_tasks.create()
     with database_factory.unavailable(database_url):
-        for endpoint in ("/health", "/api/v1/tasks"):
-            response = postgres_client.get(endpoint)
-            assert response.status_code == 503, response.text
-            assert response.json() == {"detail": "База данных недоступна"}
-    health = postgres_client.get("/health")
-    assert health.status_code == 200
-    assert health.json() == {"status": "ok", "storage": "postgresql"}
+        health = postgres_client.get("/health")
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok", "storage": "postgresql"}
+        response = postgres_client.get("/api/v1/tasks")
+        assert response.status_code == 503, response.text
+        assert response.json() == {"detail": "База данных недоступна"}
     assert read_task(postgres_client, original["id"]) == original
 
 

@@ -110,9 +110,9 @@ def create_app(
     async def project_conflict_handler(request: Request, exc: ProjectCodeInUse) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": "Код проекта уже занят"})
 
-    @app.get("/health, tags=["health"], summary="Проверка работоспособности")
-    def health() -> Health:
-        return Health(storage=repository.storage_kind)
+    @app.get("/health", tags=["health"], summary="Проверка работоспособности API")
+    def health() -> HealthResponse:
+        return HealthResponse(storage=repository.storage_kind)
 
     @router.get("/projects", tags=["projects"], summary="Список проектов")
     def list_projects() -> list[Project]:
