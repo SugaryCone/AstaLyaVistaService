@@ -107,7 +107,7 @@ async def _as_restore(message: Message, state: FSMContext, bot: Bot) -> None:
 async def command(message: Message, state: FSMContext, bot: Bot) -> None:
     parts = (message.text or "").split()
     if len(parts) != 2:
-        await message.answer("Использование: /employee <code>номер сотрудника</code>")
+        await message.answer("Использование: /employee <code>ID сотрудника</code>")
         return
 
     await state.set_state(Employee.overview)
