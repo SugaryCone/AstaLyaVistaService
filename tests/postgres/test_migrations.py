@@ -47,8 +47,24 @@ def test_upgrade_preserves_records_assigns_numbers_and_converts_moscow_date(empt
         assert next_number == "API-4"
 
 
-def test_missing_storage_migration_prevents_startup(empty_database_url, app_factory):
-    apply_scripts(empty_database_url, ["01.sql", "02_task_numbers.sql"])
+def test_stage_upgrade_preserves_existing_tasks_and_links(empty_database_url):
+    apply_scripts(empty_database_url, ["01.sql", "02_task_numbers.sql", "03_api_storage.sql"])
+    with connect(empty_database_url) as connection:
+        connection.execute("UPDATE tasks SET spent_minutes = 75, employee_id = NULL WHERE id = 1")
+        connection.execute("INSERT INTO task_links VALUES (1, 2)")
+        before = connection.execute("SELECT to_jsonb(t) FROM tasks t ORDER BY id").fetchall()
+
+    apply_scripts(empty_database_url, ["04_task_stages.sql"])
+    with connect(empty_database_url) as connection:
+        after = connection.execute("SELECT to_jsonb(t) FROM tasks t ORDER BY id").fetchall()
+        assert after == [({**task, "stage_id": None},) for (task,) in before]
+        assert connection.execute("SELECT task_id, linked_task_id FROM task_links").fetchall() == [(1, 2)]
+
+
+@pytest.mark.parametrize("last_migration", [2, 3], ids=["missing-storage", "missing-stages"])
+def test_incomplete_schema_prevents_startup(empty_database_url, app_factory, last_migration):
+    scripts = ["01.sql", "02_task_numbers.sql", "03_api_storage.sql"]
+    apply_scripts(empty_database_url, scripts[:last_migration])
     with pytest.raises(SQLAlchemyError):
         with TestClient(app_factory(empty_database_url)):
             pytest.fail("Application started with an incomplete schema")

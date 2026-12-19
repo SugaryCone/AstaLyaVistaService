@@ -5,6 +5,7 @@ from threading import Barrier
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 from tests.database import connect
@@ -24,6 +25,52 @@ def test_data_survives_new_application_instance(database_url, app_factory, postg
         assert read_task(other_client, original["id"]) == original
 
 
+def test_custom_stage_rename_is_visible_without_reassigning_tasks(database_url, postgres_tasks, postgres_client):
+    with connect(database_url) as connection:
+        stage_id = connection.execute("INSERT INTO stages (name) VALUES ('Acceptance') RETURNING id").fetchone()[0]
+    original = postgres_tasks.create(stage_id=str(stage_id))
+    assert original["stage_id"] == str(stage_id)
+    with connect(database_url) as connection:
+        connection.execute("UPDATE stages SET name = 'Приёмка' WHERE id = %s", (stage_id,))
+    response = postgres_client.get("/api/v1/tasks/grouped-by-stage")
+    assert response.status_code == 200, response.text
+    assert response.json() == [{"stage_id": str(stage_id), "stage_name": "Приёмка", "tasks": [original]}]
+    assert read_task(postgres_client, original["id"]) == original
+
+
+@pytest.mark.parametrize("operation", ["filter", "group", "delete"])
+def test_unrelated_tasks_are_not_loaded_into_python(postgres_client, postgres_tasks, operation):
+    from db_models import TaskDB
+
+    unrelated = postgres_tasks.create()
+    target = postgres_tasks.create(project_id=postgres_tasks.projects[1]["id"])
+    sessions = postgres_client.app.state.task_service.repository.SessionLocal
+    loaded = set()
+
+    def record_load(session, instance):
+        if isinstance(instance, TaskDB):
+            loaded.add(str(instance.id))
+
+    # Observe ORM loads, without depending on SQL wording or machine speed.
+    event.listen(sessions, "loaded_as_persistent", record_load)
+    try:
+        if operation == "delete":
+            response = postgres_client.delete(f"/api/v1/tasks/{target['id']}")
+            assert response.status_code == 204, response.text
+        else:
+            path = "/api/v1/tasks" if operation == "filter" else "/api/v1/tasks/grouped-by-stage"
+            response = postgres_client.get(path, params={"project_id": target["project_id"]})
+            assert response.status_code == 200, response.text
+            result = response.json()
+            if operation == "group":
+                result = [task for group in result for task in group["tasks"]]
+            assert result == [target]
+            assert target["id"] in loaded
+    finally:
+        event.remove(sessions, "loaded_as_persistent", record_load)
+    assert unrelated["id"] not in loaded
+
+
 def test_database_cascades_links_when_api_is_bypassed(database_url, postgres_tasks, postgres_client):
     removed, survivor = postgres_tasks.create(), postgres_tasks.create()
     owner = postgres_tasks.create(linked_task_ids=[removed["id"], survivor["id"]])
@@ -38,7 +85,7 @@ def test_database_cascades_links_when_api_is_bypassed(database_url, postgres_tas
     assert read_task(postgres_client, owner["id"])["linked_task_ids"] == [survivor["id"]]
 
 
-@pytest.mark.parametrize("violation", ["negative_time", "self_link", "duplicate_link", "unknown_employee"])
+@pytest.mark.parametrize("violation", ["negative_time", "self_link", "duplicate_link", "unknown_employee", "unknown_stage"])
 def test_database_constraints_and_rollback(database_url, postgres_tasks, postgres_client, violation):
     original = postgres_tasks.create()
     linked = postgres_tasks.create()
@@ -52,6 +99,8 @@ def test_database_constraints_and_rollback(database_url, postgres_tasks, postgre
             elif violation == "duplicate_link":
                 connection.execute("INSERT INTO task_links VALUES (%s, %s), (%s, %s)",
                                    (int(original["id"]), int(linked["id"])) * 2)
+            elif violation == "unknown_stage":
+                connection.execute("UPDATE tasks SET stage_id = 9223372036854775807 WHERE id = %s", (int(original["id"]),))
             else:
                 connection.execute("UPDATE tasks SET employee_id = 9223372036854775807 WHERE id = %s", (int(original["id"]),))
     assert read_task(postgres_client, original["id"]) == original
@@ -149,3 +198,5 @@ def test_unavailable_database_prevents_startup(database_factory, database_url, a
 def test_malformed_database_ids_return_404(postgres_client, identifier):
     response = postgres_client.get(f"/api/v1/tasks/{identifier}")
     assert response.status_code == 404
+    assert postgres_client.delete(f"/api/v1/tasks/{identifier}").status_code == 404
+    assert postgres_client.get(f"/api/v1/employees/{identifier}").status_code == 404
