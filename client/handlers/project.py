@@ -94,7 +94,7 @@ async def _as_restore(message: Message, state: FSMContext) -> None:
 async def command(message: Message, state: FSMContext) -> None:
     parts = (message.text or "").split()
     if len(parts) != 2:
-        await message.answer("Использование: /project <code>номер проекта</code>")
+        await message.answer("Использование: /project <code>ID проекта</code>")
         return
 
     await state.set_state(Project.overview)

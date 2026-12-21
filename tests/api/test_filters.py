@@ -32,7 +32,7 @@ def test_deadline_flags_are_recalculated_without_restarting_app(client, tasks, c
 
 
 @pytest.fixture
-def filter_data(tasks):
+def filter_data(tasks, stages):
     p0, p1 = [row["id"] for row in tasks.projects[:2]]
     e0, e1 = [row["id"] for row in tasks.employees[:2]]
     rows = [
@@ -44,10 +44,14 @@ def filter_data(tasks):
         ("f", p1, e0, "closed", "2030-02-10"),
         ("g", p0, None, "registered", None),
     ]
+    stage_id = stages[0]["id"]
     ids = {}
     for label, project, assignee, status, due in rows:
-        ids[label] = tasks.create(project_id=project, assignee_id=assignee, status=status, due_date=due)["id"]
-    return ids, {"p0": p0, "p1": p1, "e0": e0, "e1": e1}
+        ids[label] = tasks.create(
+            project_id=project, assignee_id=assignee, status=status, due_date=due,
+            stage_id=stage_id if label in "abde" else None,
+        )["id"]
+    return ids, {"p0": p0, "p1": p1, "e0": e0, "e1": e1, "stage": stage_id}
 
 
 @pytest.mark.parametrize("params,expected", [
@@ -64,9 +68,25 @@ def filter_data(tasks):
     ({"status": "closed", "open_only": True}, ""),
     ({"project_id": "9223372036854775807"}, ""),
     ({"assignee_id": "9223372036854775807"}, ""),
+    ({"stage_id": "$stage"}, "abde"),
+    ({"stage_id": "$stage", "project_id": "$p1"}, "de"),
+    ({"stage_id": "$stage", "assignee_id": "$e0", "overdue": False}, "b"),
+    ({"stage_id": "9223372036854775807"}, ""),
+    ({"stage_id": "not-a-stage"}, ""),
 ])
 def test_filters_return_exact_task_sets(client, filter_data, params, expected):
     ids, references = filter_data
     resolved = {key: references[value[1:]] if isinstance(value, str) and value.startswith("$") else value
                 for key, value in params.items()}
-    assert task_ids(client, **resolved) == {ids[label] for label in expected}
+    expected_ids = {ids[label] for label in expected}
+    assert task_ids(client, **resolved) == expected_ids
+
+    response = client.get("/api/v1/tasks/grouped-by-stage", params=resolved)
+    assert response.status_code == 200, response.text
+    grouped_ids = []
+    for group in response.json():
+        assert group["tasks"], "Filtered-out groups must be omitted"
+        for task in group["tasks"]:
+            assert task["stage_id"] == group["stage_id"]
+            grouped_ids.append(task["id"])
+    assert sorted(grouped_ids) == sorted(expected_ids)
